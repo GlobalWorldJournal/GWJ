@@ -25,7 +25,7 @@ describe('Footer social links', () => {
     const telegram = screen.getByRole('link', { name: 'The Global World Journal on Telegram' });
     const mention = screen.getByRole('link', { name: 'The Global World Journal on Mention' });
     expect(telegram.getAttribute('href')).toBe(TELEGRAM_CHANNEL_URL);
-    expect(mention.getAttribute('href')).toBe('https://mention.earth/@gwj');
+    expect(mention.getAttribute('href')).toBe('https://mention.org/@gwj');
     expect(mention.getAttribute('href')).toBe(MENTION_PROFILE_URL);
     for (const link of [telegram, mention]) {
       expect(link.getAttribute('target')).toBe('_blank');
