@@ -43,7 +43,7 @@ export interface HouseAd {
 export const HOUSE_ADS: readonly HouseAd[] = [
   {
     id: 'mention',
-    primary: { href: 'https://mention.earth/', external: true },
+    primary: { href: 'https://mention.org/', external: true },
     secondary: { href: 'https://oxy.so/mention', external: true },
     art: {
       src: '/ads/mention.jpg',

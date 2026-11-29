@@ -18,7 +18,7 @@ export function telegramChannelFor(language: string): { handle: string; url: str
 }
 /** The paper's profile on Mention. */
 export const MENTION_HANDLE = '@gwj';
-export const MENTION_PROFILE_URL = 'https://mention.earth/@gwj';
+export const MENTION_PROFILE_URL = 'https://mention.org/@gwj';
 
 /**
  * The paper's IndexNow key. Public by protocol design: search engines fetch it

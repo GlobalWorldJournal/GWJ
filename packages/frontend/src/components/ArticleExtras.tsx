@@ -80,10 +80,10 @@ const SHARE_TARGETS = [
   },
   {
     // Confirmed against Mention's own docs (packages/frontend/docs/INTENT_URL.md
-    // in the Mention repo): mention.earth/compose?text=&url=&via=.
+    // in the Mention repo): mention.org/compose?text=&url=&via=.
     name: 'Mention',
     href: (u: string, t: string) =>
-      `https://mention.earth/compose?text=${t}&url=${u}&via=${MENTION_HANDLE.slice(1)}`,
+      `https://mention.org/compose?text=${t}&url=${u}&via=${MENTION_HANDLE.slice(1)}`,
     Icon: MentionIcon,
   },
 ] as const;
