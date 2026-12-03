@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MENTION_PROFILE_URL, TELEGRAM_CHANNEL_URL } from '@gwj/shared-types';
+import {
+  GOOGLE_PREFERRED_SOURCE_URL,
+  MENTION_PROFILE_URL,
+  TELEGRAM_CHANNEL_URL,
+} from '@gwj/shared-types';
 import { LanguageProvider } from '../../lib/i18n';
 import { Footer } from '../Footer';
 
@@ -32,6 +36,19 @@ describe('Footer social links', () => {
       expect(link.getAttribute('rel')).toBe('noopener noreferrer');
       expect(link.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     }
+  });
+
+  it('links the Google preferred-source page for globalworldjournal.com', () => {
+    renderFooter('en');
+    const google = screen.getByRole('link', {
+      name: 'Add The Global World Journal as a preferred source on Google',
+    });
+    expect(google.getAttribute('href')).toBe(GOOGLE_PREFERRED_SOURCE_URL);
+    expect(google.getAttribute('href')).toBe(
+      'https://www.google.com/preferences/source?q=globalworldjournal.com',
+    );
+    expect(google.getAttribute('target')).toBe('_blank');
+    expect(google.getAttribute('rel')).toBe('noopener noreferrer');
   });
 
   it('names the icons in the edition language', () => {

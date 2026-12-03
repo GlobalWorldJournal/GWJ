@@ -1,9 +1,10 @@
-import { MENTION_HANDLE, type Correction } from '@gwj/shared-types';
+import { GOOGLE_PREFERRED_SOURCE_URL, MENTION_HANDLE, type Correction } from '@gwj/shared-types';
 import { useLang } from '../lib/i18n';
 import { LocaleLink } from '../lib/locale';
 import { formatDateTime } from '../lib/format';
 import {
   EmailIcon,
+  GoogleIcon,
   LinkedInIcon,
   MentionIcon,
   ShareIcon,
@@ -143,5 +144,27 @@ export function ShareBar({ title, url }: ShareBarProps) {
         <EmailIcon className={iconClass} />
       </a>
     </nav>
+  );
+}
+
+/**
+ * Invite the reader to mark the paper as a preferred source on Google, so more
+ * of our stories reach their Top Stories and Discover feed. A plain link: no
+ * Google script loads on our page.
+ */
+export function PreferredSourceLink() {
+  const { t } = useLang();
+  return (
+    <a
+      href={GOOGLE_PREFERRED_SOURCE_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="group mt-4 inline-flex items-center gap-2 font-body text-[0.9rem] text-ink-soft transition-colors hover:text-accent"
+    >
+      <GoogleIcon className="h-4 w-4 shrink-0" />
+      <span className="underline decoration-rule underline-offset-4 group-hover:decoration-accent">
+        {t('preferredSource')}
+      </span>
+    </a>
   );
 }

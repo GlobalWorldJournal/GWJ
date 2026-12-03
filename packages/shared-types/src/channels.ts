@@ -21,6 +21,13 @@ export const MENTION_HANDLE = '@gwj';
 export const MENTION_PROFILE_URL = 'https://mention.org/@gwj';
 
 /**
+ * Google's "preferred sources" page for the paper: a signed-in reader who ticks
+ * the box sees more of our stories in Top Stories and the Discover feed.
+ */
+export const GOOGLE_PREFERRED_SOURCE_URL =
+  'https://www.google.com/preferences/source?q=globalworldjournal.com';
+
+/**
  * The paper's IndexNow key. Public by protocol design: search engines fetch it
  * from `https://<domain>/<key>.txt` (a file of that name in the frontend's
  * `public/`) to confirm the site owner is the one submitting URLs.
