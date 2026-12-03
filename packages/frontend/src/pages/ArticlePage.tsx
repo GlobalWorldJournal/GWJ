@@ -10,7 +10,12 @@ import { usePageMeta } from '../lib/usePageMeta';
 import { Kicker } from '../components/Kicker';
 import { Byline } from '../components/Byline';
 import { ArticleBody } from '../components/ArticleBody';
-import { CorrectionsNote, ShareBar, TopicTags } from '../components/ArticleExtras';
+import {
+  CorrectionsNote,
+  PreferredSourceLink,
+  ShareBar,
+  TopicTags,
+} from '../components/ArticleExtras';
 import { readingMinutes } from '../lib/format';
 import { IMAGE_SIZES, responsiveImage } from '../lib/responsiveImage';
 import { ArticleCard } from '../components/ArticleCard';
@@ -180,6 +185,7 @@ export function ArticlePage() {
               window.location.origin,
             ).toString()}
           />
+          <PreferredSourceLink />
 
           <NewsletterSignup className="mt-10 border-y border-ink py-6" />
 

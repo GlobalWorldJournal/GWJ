@@ -1,6 +1,7 @@
 import {
   CATEGORIES,
   categorySlug,
+  GOOGLE_PREFERRED_SOURCE_URL,
   type Language,
   MENTION_PROFILE_URL,
   telegramChannelFor,
@@ -8,7 +9,7 @@ import {
 import { useLang } from '../lib/i18n';
 import { LocaleLink } from '../lib/locale';
 import { categoryLabel } from '../lib/dictionary';
-import { MentionIcon, TelegramIcon } from './SocialIcons';
+import { GoogleIcon, MentionIcon, TelegramIcon } from './SocialIcons';
 import { NewsletterSignup } from './NewsletterSignup';
 
 /** A footer link whose visible label comes from a dictionary key. */
@@ -67,11 +68,15 @@ const COLUMNS: FooterColumn[] = [
   },
 ];
 
-/** The paper's profiles, shown as icons; `labelKey` names each for screen readers. */
+/**
+ * The paper's profiles, plus its Google preferred-source page, shown as icons;
+ * `labelKey` names each for screen readers.
+ */
 function socialLinks(lang: Language) {
   return [
     { href: telegramChannelFor(lang).url, labelKey: 'onTelegram', Icon: TelegramIcon },
     { href: MENTION_PROFILE_URL, labelKey: 'onMention', Icon: MentionIcon },
+    { href: GOOGLE_PREFERRED_SOURCE_URL, labelKey: 'preferredSource', Icon: GoogleIcon },
   ] as const;
 }
 
