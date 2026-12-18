@@ -1,0 +1,60 @@
+# Social publishing
+
+## Prepare a story
+
+1. Confirm the facts, headline, edition, image rights for social distribution, caption and alternative text. Check the crop especially closely for portraits, charts and images containing words.
+2. Save the draft in the editor. Under **Search & Sharing**, use **Preview social card** to inspect the JPEG, then **Download JPEG** if needed. The preview requires an admin session, sends no post and stores no derivative on the CDN. Changes require a fresh save.
+3. Use a concise title and a deck that adds context. Choose a positive **Featured** rank before publishing if the story deserves extra front-page prominence. This rank also controls distribution for platforms in featured-only mode.
+4. Publish once. A connected account can send a post automatically, even if nobody opened the preview. Avoid manually posting the same story to that account. Later edits do not push another image or update existing social copy. Check corrections on both the site and the destination.
+
+The compositor crops a journal-hosted hero photo to 1080 × 1350. The GWJ mark, a contrast gradient and the measured Playfair Display headline are composited from the original assets. Extremely long titles may be shortened on the image. A missing hero skips distribution. Invalid downloads, undersized images or non-journal URLs fail closed. Use the editor to upload the photo to the journal first.
+
+## Profile artwork
+
+| Platform | Dark map | Light map | White |
+| --- | --- | --- | --- |
+| X, 1500 × 500 | [Atlas](brand/covers/GWJ-X-Atlas.png) | [Paper](brand/covers/GWJ-X-Paper.png) | [Classic](brand/covers/GWJ-X-Classic.png) |
+| Facebook, 1640 × 720 | [Atlas](brand/covers/GWJ-Facebook-Atlas.png) | [Paper](brand/covers/GWJ-Facebook-Paper.png) | [Classic](brand/covers/GWJ-Facebook-Classic.png) |
+
+The maps use [Natural Earth](https://www.naturalearthdata.com/) public-domain land outlines. Upload the platform-specific image with the masthead centered and check the profile photo overlap on a phone. These files do not change profiles.
+
+## Link in bio
+
+Use the matching address in each Instagram profile after checking the first delivery.
+
+| Edition | Bio URL | Environment variable suffix |
+| --- | --- | --- |
+| English | https://globalworldjournal.com/instagram | none |
+| Spanish | https://globalworldjournal.com/es/instagram | `_ES` |
+| French | https://globalworldjournal.com/fr/instagram | `_FR` |
+
+The page lists up to 24 recent Instagram deliveries recorded by GWJ with a media ID and a still-published article in the same edition. It excludes pending deliveries and withdrawals. It links to the current articles and uses their current photos. Manual posts, changes in the Instagram app and pinned positions are outside this feed. With no matching posts it offers the edition front page. The page is excluded from indexing. The article remains the canonical search destination.
+
+## Connect one edition at a time
+
+Use the suffixes above on account IDs, tokens and Threads switches. Keep secrets in the GWJ secret manager. Do not put tokens in GitHub, chat, tickets, logs, client code or Terraform variables.
+
+- **Instagram** uses [Instagram API with Facebook Login](https://developers.facebook.com/documentation/instagram-platform/content-publishing/). Link the professional account to the corresponding Facebook Page. Set `INSTAGRAM_ACCOUNT_ID` to the numeric Instagram account ID and `FACEBOOK_PAGE_TOKEN` to that Page's token with the required app permissions, including `instagram_basic`, `instagram_content_publish` and `pages_read_engagement`. This pair enables publishing. The Page token is shared with any configured Facebook Page channel in the same edition. For [withdrawals](https://developers.facebook.com/documentation/instagram-platform/reference/instagram-media/), supply `INSTAGRAM_DELETE_USER_TOKEN`, a Facebook User grant with `instagram_basic`, `instagram_manage_contents` and access to that Page. Without that grant, an attempted withdrawal remains unresolved and needs attention.
+- **Threads** uses an independent [Threads authorization](https://developers.facebook.com/documentation/threads/posts) per edition with `threads_basic` and `threads_content_publish`, plus `threads_delete` for withdrawals. Set `THREADS_USER_ID` and `THREADS_ACCESS_TOKEN` and explicitly enable `THREADS_ENABLED=true` for that edition. The copy includes a canonical article URL, with the deck when space permits. The full URL is kept even if the copy must be shortened.
+- Check the app's approved access, account roles and token expiry with Meta. Rotate grants before expiry and restart affected tasks to load changes. Renewal is manual. Use a designated test account before enabling an editorial account. Verify a successful publish and withdrawal there with approved test material. Do not run tests against live news profiles.
+- Both integrations reject missing credentials and duplicate account configurations across active editions. A disabled channel does not backfill old stories. Test coverage uses simulated Meta calls and local PostgreSQL.
+- X publishing is outside this release. No paid requests or credits are provisioned.
+
+### Deployment controls
+
+The app reads the variables in [the environment example](../.env.example). The shared `INSTAGRAM_FEATURED_ONLY` default is false to preserve the existing editorial selection. The shared `THREADS_FEATURED_ONLY` default is true. Both require a hero photo regardless of the setting. A change to the selection applies to new deliveries. Enabling a filter does not clear in-flight containers.
+
+In AWS, the standalone GWJ Terraform stack in [infra](../infra/README.md) provisions empty SecureString slots under `/gwj/` and injects them into the backend task. Review the plan and apply separately from the application rollout. Existing parameters with those names should be imported before creation. Leave `threads_editions` empty until the matching credentials and selection have been checked. Example settings for a Spanish-only Threads pilot:
+
+```hcl
+threads_editions      = ["es"]
+threads_featured_only = true
+```
+
+Use `instagram_featured_only = true` to opt in across Instagram accounts. GitHub deploys code independently of Terraform and cannot write the secrets. Ensure every active task uses the new task definition after changing credentials or switches. To pause Threads, remove the relevant edition and roll out the new definition. Review in-flight jobs and withdrawals before removing access.
+
+### Delivery and recovery
+
+Publication creates a job in the existing outbox. The worker renders and stores a JPEG under `social-cards/` for Meta to fetch. Ensure the CDN serves public HTTPS JPEGs there. The worker records the container, waits for `FINISHED` and marks the attempt before sending the final publish request. Pending progress is private. Failed jobs retry with backoff up to eight attempts.
+
+If confirmation is lost, check the destination and the corresponding `channel_jobs` and `article_channel_posts` records. Instagram stops for manual reconciliation. Threads only requests the existing ID again when the original container reports `PUBLISHED`, following [Meta's recovery guidance](https://developers.facebook.com/documentation/threads/troubleshooting). Verify the account, language, article and actual media ID before resolving any failed delivery. Never clear a pending reference or republish blindly. Verify withdrawals on the platform. A failed or ambiguous removal needs editorial follow-up.

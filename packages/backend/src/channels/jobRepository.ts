@@ -69,27 +69,41 @@ export async function claimDueJobs(
   return claimed.sort((a, b) => a.id - b.id);
 }
 
-export async function completeJob(id: number): Promise<void> {
+/** A resumed delivery must never release or complete a newer worker's lease. */
+export function currentAttempt(job: number | ChannelJobRow) {
+  if (typeof job === 'number') return eq(channelJobs.id, job);
+  return and(
+    eq(channelJobs.id, job.id),
+    eq(channelJobs.attempts, job.attempts),
+    eq(channelJobs.status, 'pending'),
+  );
+}
+
+export async function completeJob(job: number | ChannelJobRow): Promise<void> {
   await getDb()
     .update(channelJobs)
     .set({ status: 'done', lockedUntil: null, lastError: null, updatedAt: new Date() })
-    .where(eq(channelJobs.id, id));
+    .where(currentAttempt(job));
 }
 
 /** Release a failed attempt for another try at `nextAttemptAt`. */
-export async function retryJob(id: number, error: string, nextAttemptAt: Date): Promise<void> {
+export async function retryJob(
+  job: number | ChannelJobRow,
+  error: string,
+  nextAttemptAt: Date,
+): Promise<void> {
   await getDb()
     .update(channelJobs)
     .set({ lockedUntil: null, lastError: error, nextAttemptAt, updatedAt: new Date() })
-    .where(eq(channelJobs.id, id));
+    .where(currentAttempt(job));
 }
 
 /** Give up on a job (out of attempts, or it can never succeed). */
-export async function failJob(id: number, error: string): Promise<void> {
+export async function failJob(job: number | ChannelJobRow, error: string): Promise<void> {
   await getDb()
     .update(channelJobs)
     .set({ status: 'failed', lockedUntil: null, lastError: error, updatedAt: new Date() })
-    .where(eq(channelJobs.id, id));
+    .where(currentAttempt(job));
 }
 
 /** Every job queued for an article, oldest first (tests and diagnostics). */

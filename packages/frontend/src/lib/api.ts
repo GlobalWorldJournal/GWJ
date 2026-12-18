@@ -7,6 +7,7 @@ import {
   ArticleSchema,
   PaginatedArticlesSchema,
   PaginatedPublicArticlesSchema,
+  InstagramFeedSchema,
   PopularArticlesSchema,
   PublicArticleSchema,
   CategoryDocSchema,
@@ -28,6 +29,7 @@ import {
   type ArticleRevisionSummary,
   type PaginatedArticles,
   type PaginatedPublicArticles,
+  type InstagramFeed,
   type PopularArticles,
   type PublicArticle,
   type CategoryDoc,
@@ -210,6 +212,10 @@ export function getArticle(slug: string, signal?: AbortSignal): Promise<PublicAr
   return request(`/api/articles/${encodeURIComponent(slug)}`, PublicArticleSchema, { signal });
 }
 
+export function getInstagramFeed(language: Language, signal?: AbortSignal): Promise<InstagramFeed> {
+  return request('/api/instagram', InstagramFeedSchema, { params: { language }, signal });
+}
+
 /** An edition's most read stories over the last couple of days, most read first. */
 export function getPopularArticles(
   language: Language,
@@ -290,6 +296,27 @@ export function getAdminArticles(
 /** One article by id, drafts included (admin). */
 export function getAdminArticle(token: string, id: string, signal?: AbortSignal): Promise<Article> {
   return request(`/api/admin/articles/${encodeURIComponent(id)}`, ArticleSchema, { token, signal });
+}
+
+/** A private JPEG of the last saved article, including drafts. Keep credentials out of image URLs. */
+export async function getArticleCard(
+  token: string,
+  id: string,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const response = await fetch(
+    buildUrl(`/api/admin/articles/${encodeURIComponent(id)}/social-card.jpg`),
+    {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'image/jpeg' },
+      cache: 'no-store',
+      signal,
+    },
+  );
+  if (!response.ok) throw await readError(response);
+  const image = await response.blob();
+  if (image.type !== 'image/jpeg' || !image.size)
+    throw new Error('The social card was not a valid JPEG.');
+  return image;
 }
 
 /** An article's history, newest first (each entry is the state before one change). */

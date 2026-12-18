@@ -6,6 +6,9 @@ import { loadEnv, resetEnvCache, type Env } from '../env';
 import { createApp } from '../app';
 import { getDb } from '../db/client';
 import { newRecordId } from '../db/ids';
+import { articleChannelPosts } from '../db/schema/articleChannelPosts';
+import { articles } from '../db/schema/articles';
+import { channelJobs } from '../db/schema/channelJobs';
 import { users } from '../db/schema/users';
 import { useTestDatabase, type TestDatabase } from '../test/postgres';
 import type { UploadService } from '../services/uploadService';
@@ -94,6 +97,56 @@ async function loginToken(): Promise<string> {
 }
 
 describe('GWJ API', () => {
+  it('lists only completed Instagram posts for still-public stories in the requested edition', async () => {
+    const db = getDb();
+    const heroImage = { url: 'https://cdn.example.test/articles/hero.webp', alt: 'The port' };
+    async function story(slug: string, language: 'en' | 'es' = 'en', draft = false) {
+      const id = newRecordId();
+      await db.insert(articles).values({
+        id,
+        slug,
+        language,
+        translationGroupId: id,
+        title: slug,
+        category: 'World',
+        author: 'Ana',
+        body: 'News',
+        heroImage,
+        status: draft ? 'draft' : 'published',
+        publishedAt: draft ? null : new Date(),
+      });
+      return id;
+    }
+    const channel = 'instagram:en';
+    const ref = { mediaId: '12345' };
+    const newest = await story('newest');
+    const withdrawn = await story('withdrawn');
+    await db.insert(articleChannelPosts).values([
+      { articleId: await story('legacy'), channel, ref },
+      { articleId: newest, channel, ref: { ...ref, accountId: '345', language: 'en' } },
+      { articleId: await story('es', 'es'), channel: 'instagram:es', ref },
+      { articleId: await story('draft', 'en', true), channel, ref },
+      { articleId: await story('pending'), channel, ref: { ...ref, _pendingDeliveryId: 1 } },
+      { articleId: await story('container'), channel, ref: { containerId: '873' } },
+      { articleId: await story('invalid'), channel, ref: { mediaId: 'abc' } },
+      { articleId: await story('other'), channel: 'threads:en', ref },
+      { articleId: await story('moved', 'es'), channel, ref },
+      { articleId: newRecordId(), channel, ref },
+      { articleId: withdrawn, channel, ref },
+    ]);
+    await db.insert(channelJobs).values({ articleId: withdrawn, channel, action: 'retract' });
+    const expected = (slug: string) => ({ slug, title: slug, category: 'World', heroImage });
+    const feed = await request(app)
+      .get('/api/instagram')
+      .expect('Cache-Control', 'no-store')
+      .expect(200);
+    expect(feed.body).toEqual({ data: [expected('newest'), expected('legacy')] });
+    const spanish = await request(app).get('/api/instagram?language=es').expect(200);
+    expect(spanish.body).toEqual({ data: [expected('es')] });
+    await request(app).get('/api/instagram?language=fr').expect(200, { data: [] });
+    await request(app).get('/api/instagram?language=invalid').expect(400);
+  });
+
   it('GET /healthz returns ok', async () => {
     const res = await request(app).get('/healthz');
     expect(res.status).toBe(200);
@@ -138,6 +191,35 @@ describe('GWJ API', () => {
   it('POST /api/admin/articles without a token returns 401', async () => {
     const res = await request(app).post('/api/admin/articles').send(validArticle());
     expect(res.status).toBe(401);
+  });
+
+  it('renders a private JPEG for a saved draft without publishing it', async () => {
+    const authorization = `Bearer ${await loginToken()}`;
+    const created = await request(app)
+      .post('/api/admin/articles')
+      .set('authorization', authorization)
+      .send(validArticle())
+      .expect(201);
+    const { id, slug } = created.body;
+    const path = `/api/admin/articles/${id}/social-card.jpg`;
+    await request(app).get(path).expect(401);
+    await request(app).get(path).set('authorization', authorization).expect(422);
+    await request(app)
+      .patch(`/api/admin/articles/${id}`)
+      .set('authorization', authorization)
+      .send({
+        heroImage: { url: 'https://cdn.example.test/articles/hero.png', alt: 'Markets rally' },
+      })
+      .expect(200);
+    const response = await request(app)
+      .get(path)
+      .set('authorization', authorization)
+      .expect('Content-Type', 'image/jpeg')
+      .expect('Cache-Control', 'no-store')
+      .expect(200);
+    expect(Buffer.isBuffer(response.body)).toBe(true);
+    expect(response.body.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
+    await request(app).get(`/api/articles/${slug}`).expect(404);
   });
 
   it('POST /api/admin/articles with an invalid body returns 400 with details', async () => {

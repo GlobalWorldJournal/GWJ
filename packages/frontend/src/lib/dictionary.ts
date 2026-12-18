@@ -56,6 +56,9 @@ const EN = {
 
   loadingError: 'We couldn’t load this page.',
   noStories: 'No stories yet.',
+  instagramStories: 'As seen on Instagram',
+  instagramEmpty: 'We haven’t shared any stories from this edition on Instagram yet.',
+  browseEdition: 'Read the English edition',
 
   // Follow / distribution (Telegram now; WhatsApp planned)
   follow: 'Follow',
@@ -179,6 +182,9 @@ const ES: Record<DictKey, string> = {
 
   loadingError: 'No pudimos cargar esta página.',
   noStories: 'Aún no hay artículos.',
+  instagramStories: 'Lo que viste en Instagram',
+  instagramEmpty: 'Aún no hemos compartido noticias de esta edición en Instagram.',
+  browseEdition: 'Leer la edición en español',
 
   follow: 'Seguir',
   followOnTelegram: 'Síguenos en Telegram',
@@ -296,6 +302,9 @@ const FR: Record<DictKey, string> = {
 
   loadingError: 'Impossible de charger cette page.',
   noStories: 'Aucun article pour l’instant.',
+  instagramStories: 'Vu sur Instagram',
+  instagramEmpty: 'Nous n’avons pas encore partagé d’articles de cette édition sur Instagram.',
+  browseEdition: 'Lire l’édition française',
 
   follow: 'Suivre',
   followOnTelegram: 'Suivez-nous sur Telegram',

@@ -89,3 +89,24 @@ variable "backend_max_tasks" {
   type    = number
   default = 4
 }
+
+variable "threads_editions" {
+  type        = set(string)
+  default     = []
+  description = "Enable publishing for the specified Threads editions after their separate SSM grants are set."
+
+  validation {
+    condition     = length(setsubtract(var.threads_editions, ["en", "es", "fr"])) == 0
+    error_message = "Only en, es and fr are supported."
+  }
+}
+
+variable "threads_featured_only" {
+  type    = bool
+  default = true
+}
+
+variable "instagram_featured_only" {
+  type    = bool
+  default = false
+}

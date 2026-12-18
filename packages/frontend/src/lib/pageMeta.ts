@@ -89,6 +89,7 @@ export function notFoundMeta(lang: Language): PageMeta {
 
 /** Footer/static pages: edition-relative path → the dictionary key that names the page. */
 const STATIC_PAGE_KEYS: Record<string, string> = {
+  '/instagram': 'instagramStories',
   '/about': 'aboutUs',
   '/careers': 'careers',
   '/advertise': 'advertise',

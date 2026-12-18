@@ -38,8 +38,13 @@ resource "aws_ecs_task_definition" "backend" {
       { name = "CDN_BASE_URL", value = "https://${var.cdn_domain}" },
       { name = "CORS_ORIGINS", value = var.site_origins },
       { name = "NEWSLETTER_ENABLED", value = tostring(var.newsletter_enabled) },
+      { name = "INSTAGRAM_FEATURED_ONLY", value = tostring(var.instagram_featured_only) },
+      { name = "THREADS_FEATURED_ONLY", value = tostring(var.threads_featured_only) },
+      { name = "THREADS_ENABLED", value = tostring(contains(var.threads_editions, "en")) },
+      { name = "THREADS_ENABLED_ES", value = tostring(contains(var.threads_editions, "es")) },
+      { name = "THREADS_ENABLED_FR", value = tostring(contains(var.threads_editions, "fr")) },
     ]
-    secrets = [
+    secrets = concat([
       { name = "DATABASE_URL", valueFrom = aws_ssm_parameter.database_url.arn },
       { name = "JWT_SECRET", valueFrom = aws_ssm_parameter.jwt_secret.arn },
       { name = "ADMIN_USERNAME", valueFrom = aws_ssm_parameter.admin_username.arn },
@@ -54,7 +59,7 @@ resource "aws_ecs_task_definition" "backend" {
       { name = "INSTAGRAM_ACCOUNT_ID", valueFrom = aws_ssm_parameter.instagram_account_id.arn },
       { name = "INSTAGRAM_ACCOUNT_ID_ES", valueFrom = aws_ssm_parameter.instagram_account_id_es.arn },
       { name = "MENTION_OAUTH_SEAL_KEY", valueFrom = aws_ssm_parameter.mention_oauth_seal_key.arn },
-    ]
+    ], [for name, parameter in aws_ssm_parameter.social_grant : { name = name, valueFrom = parameter.arn }])
     logConfiguration = {
       logDriver = "awslogs"
       options = {

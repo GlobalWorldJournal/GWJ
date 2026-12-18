@@ -1,21 +1,4 @@
-/**
- * Generates the branded headline-card image posted to Instagram: the
- * article's hero photo, cropped to a 4:5 portrait, with a legibility scrim
- * and the headline (plus a small masthead-style brand lockup) overlaid —
- * the way most news accounts post to Instagram, rather than the bare photo.
- *
- * Text is rendered via an SVG layer composited onto the photo with sharp.
- * `sharp`/libvips renders SVG text through a bundled fontconfig + pango, which
- * needs an actual fontconfig config + real font files to resolve a family
- * name — it does NOT ship any fonts itself, and a bare Alpine/Debian base
- * image has no usable default (sharp's own FAQ: "fontconfig error: cannot
- * load default config file" without one). Rather than depend on the
- * container image installing fonts system-wide, this module points
- * fontconfig at its OWN config + the two TTFs committed under
- * `packages/backend/assets/` ({@link ensureFontsRegistered}), so card
- * generation works identically in a test run and in production without any
- * Dockerfile step.
- */
+/** Private article previews and published cards share the same 4:5 layout. */
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,38 +9,14 @@ import sharp from 'sharp';
 /** This package's own `assets/` directory (`packages/backend/assets/`). */
 const ASSETS_DIR = fileURLToPath(new URL('../../assets', import.meta.url));
 
-/** Instagram's own maximum portrait aspect ratio (4:5) — the most feed real estate a single-image post can use. */
 export const CARD_WIDTH = 1080;
 export const CARD_HEIGHT = 1350;
 
-const HEADLINE_FONT = 'Playfair Display';
-const BRAND_FONT = 'Libre Franklin';
-
-const SIDE_MARGIN = 72;
-const BOTTOM_MARGIN = 88;
+const SIDE_MARGIN = 68;
+const BOTTOM_MARGIN = 102;
 const CONTENT_WIDTH = CARD_WIDTH - SIDE_MARGIN * 2;
-
-const BRAND_LABEL = 'THE GLOBAL WORLD JOURNAL';
-const BRAND_FONT_SIZE = 26;
-const BRAND_ICON_WIDTH = 76;
-const BRAND_ICON_HEIGHT = 48;
-const BRAND_ICON_GAP = 14;
-const BRAND_TO_HEADLINE_GAP = 28;
-const BRAND_CAP_HEIGHT = BRAND_FONT_SIZE * 0.75;
-const SCRIM_FADE_HEIGHT = 300;
-
-/** Headline font sizes tried largest-first until the wrapped text fits within {@link MAX_HEADLINE_LINES}. */
-const HEADLINE_FONT_SIZES = [72, 64, 56, 48, 42] as const;
-const MAX_HEADLINE_LINES = 5;
-const HEADLINE_LINE_HEIGHT_EM = 1.14;
-/**
- * Average glyph-advance width for Playfair Display Black, as a fraction of
- * font-size. There's no shaping library in this pipeline to measure exactly,
- * so this is an empirically-tuned estimate (see manual verification renders
- * in the commit that introduced this) — deliberately generous (wide) so
- * wrapped lines undershoot the box rather than ever overflow it.
- */
-const HEADLINE_AVG_CHAR_WIDTH_EM = 0.58;
+const MARK_WIDTH = 116;
+const MAX_TEXT_HEIGHT = 450;
 
 let fontsRegisteredPath: string | null = null;
 
@@ -95,102 +54,95 @@ function escapeXml(text: string): string {
 }
 
 /**
- * Greedy word-wrap `text` into lines no wider than `maxWidthPx` at `fontSizePx`,
- * using the fixed {@link HEADLINE_AVG_CHAR_WIDTH_EM} glyph-width estimate (no
- * shaping library available to measure exactly — see its own doc comment).
+ * Pango shapes the actual typeface before compositing. Measuring the resulting
+ * pixels keeps wide glyphs, accents and unbroken names inside the same margins.
  */
-function wrapHeadline(text: string, fontSizePx: number): string[] {
-  const maxChars = Math.max(
-    1,
-    Math.floor(CONTENT_WIDTH / (fontSizePx * HEADLINE_AVG_CHAR_WIDTH_EM)),
-  );
-  const words = text.split(/\s+/).filter((w) => w.length > 0);
-  const lines: string[] = [];
-  let current = '';
-  for (const word of words) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (candidate.length > maxChars && current) {
-      lines.push(current);
-      current = word;
-    } else {
-      current = candidate;
+function renderText(text: string, size: number, width = CONTENT_WIDTH) {
+  return sharp({
+    text: {
+      text: `<span foreground="#ffffff">${escapeXml(text)}</span>`,
+      font: `Playfair Display Bold ${size}`,
+      fontfile: join(ASSETS_DIR, 'fonts', 'PlayfairDisplay.ttf'),
+      width,
+      spacing: -Math.round(size * 0.18),
+      wrap: 'word-char',
+      rgba: true,
+    },
+  })
+    .png()
+    .toBuffer({ resolveWithObject: true });
+}
+
+async function layoutHeadline(title: string) {
+  const normalized = title.replace(/[\p{Cc}\s]+/gu, ' ').trim();
+  const characters = Array.from(normalized);
+  if (!characters.length) throw new Error('Missing social card headline');
+  // Bound the amount of text sent to Pango, even for malformed imports.
+  const excerpt = (length: number) => {
+    const prefix = characters.slice(0, length).join('').trimEnd();
+    if (length >= characters.length) return prefix;
+    return `${prefix.replace(/\s+\S*$/, '') || prefix}…`;
+  };
+  const text = excerpt(360);
+  for (const size of [84, 76, 68, 60, 54, 48, 44]) {
+    const layer = await renderText(text, size);
+    if (layer.info.height > MAX_TEXT_HEIGHT || layer.info.width > CONTENT_WIDTH) continue;
+    // Balance short final lines without reducing the type size or adding a line.
+    if (layer.info.height <= size * 1.5) return layer;
+    let best = layer;
+    let min = Math.round(CONTENT_WIDTH * 0.64);
+    let max = CONTENT_WIDTH;
+    const heightLimit = Math.min(MAX_TEXT_HEIGHT, layer.info.height + size * 0.25);
+    while (max - min > 32) {
+      const width = Math.round((min + max) / 2);
+      const candidate = await renderText(text, size, width);
+      if (candidate.info.height <= heightLimit && candidate.info.width <= CONTENT_WIDTH) {
+        best = candidate;
+        max = width;
+      } else {
+        min = width;
+      }
     }
+    return best;
   }
-  if (current) lines.push(current);
-  return lines;
-}
-
-interface HeadlineLayout {
-  lines: string[];
-  fontSizePx: number;
-}
-
-/**
- * Pick the largest font size (from {@link HEADLINE_FONT_SIZES}) that wraps the
- * headline into at most {@link MAX_HEADLINE_LINES} lines. Falls back to the
- * smallest size with the overflow lines collapsed into the last one (defensive —
- * article titles have no enforced max length) rather than ever growing past the
- * card.
- */
-function layoutHeadline(headline: string): HeadlineLayout {
-  for (const fontSizePx of HEADLINE_FONT_SIZES) {
-    const lines = wrapHeadline(headline, fontSizePx);
-    if (lines.length <= MAX_HEADLINE_LINES) return { lines, fontSizePx };
+  for (const length of [210, 165, 120, 80, 48]) {
+    const layer = await renderText(excerpt(length), 44);
+    if (layer.info.height <= MAX_TEXT_HEIGHT && layer.info.width <= CONTENT_WIDTH) return layer;
   }
-  const fontSizePx = HEADLINE_FONT_SIZES[HEADLINE_FONT_SIZES.length - 1] ?? 42;
-  const lines = wrapHeadline(headline, fontSizePx);
-  const kept = lines.slice(0, MAX_HEADLINE_LINES);
-  const last = kept[MAX_HEADLINE_LINES - 1];
-  if (lines.length > MAX_HEADLINE_LINES && last !== undefined) {
-    kept[MAX_HEADLINE_LINES - 1] = `${last.replace(/\s+\S*$/, '')}…`;
-  }
-  return { lines: kept, fontSizePx };
+  throw new Error('Unable to fit headline on social card');
 }
 
-let brandMark: string | undefined;
+let mark: Promise<Buffer> | undefined;
 
-/** Embed the original white monogram, preserving its own viewBox and aspect ratio. */
-function loadBrandMark(): string {
-  brandMark ??= readFileSync(join(ASSETS_DIR, 'brand', 'logo-mark.svg')).toString('base64');
-  return brandMark;
+function brandMark() {
+  mark ??= sharp(readFileSync(join(ASSETS_DIR, 'brand', 'logo-mark.svg')), { density: 144 })
+    .resize(MARK_WIDTH)
+    .png()
+    .toBuffer();
+  return mark;
 }
 
-/** Build the full overlay SVG (scrim + brand lockup + wrapped headline) as a {@link CARD_WIDTH}x{@link CARD_HEIGHT} layer. */
-function buildOverlaySvg(headline: string): string {
-  const { lines, fontSizePx } = layoutHeadline(headline);
-  const lineHeight = fontSizePx * HEADLINE_LINE_HEIGHT_EM;
-  const headlineBlockHeight = lines.length * lineHeight;
-  const headlineBottomY = CARD_HEIGHT - BOTTOM_MARGIN;
-  const headlineTopY = headlineBottomY - headlineBlockHeight;
-  const brandTopY = headlineTopY - BRAND_TO_HEADLINE_GAP - BRAND_ICON_HEIGHT;
-  const brandTextX = SIDE_MARGIN + BRAND_ICON_WIDTH + BRAND_ICON_GAP;
-  const brandBaseline = brandTopY + (BRAND_ICON_HEIGHT + BRAND_CAP_HEIGHT) / 2;
-  // Reach full text contrast by the monogram, even for a five-line headline on a white photo.
-  const scrimTopY = brandTopY - SCRIM_FADE_HEIGHT;
-  const brandStop = SCRIM_FADE_HEIGHT / (CARD_HEIGHT - scrimTopY);
-
-  const headlineTspans = lines
-    .map((line, i) => {
-      // First tspan's y is set directly (dy would be relative to the <text> element's
-      // own y, which is unused here); subsequent lines advance by one line-height.
-      const dy = i === 0 ? 0 : lineHeight;
-      return `<tspan x="${SIDE_MARGIN}" dy="${dy}">${escapeXml(line)}</tspan>`;
-    })
-    .join('');
-
-  return `<svg width="${CARD_WIDTH}" height="${CARD_HEIGHT}" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-  <defs>
-    <linearGradient id="scrim" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#000000" stop-opacity="0" />
-      <stop offset="${brandStop}" stop-color="#000000" stop-opacity="0.64" />
-      <stop offset="100%" stop-color="#000000" stop-opacity="0.92" />
-    </linearGradient>
-  </defs>
-  <rect x="0" y="${scrimTopY}" width="${CARD_WIDTH}" height="${CARD_HEIGHT - scrimTopY}" fill="url(#scrim)" />
-  <image x="${SIDE_MARGIN}" y="${brandTopY}" width="${BRAND_ICON_WIDTH}" height="${BRAND_ICON_HEIGHT}" xlink:href="data:image/svg+xml;base64,${loadBrandMark()}" />
-  <text x="${brandTextX}" y="${brandBaseline}" font-family="${BRAND_FONT}" font-weight="700" font-size="${BRAND_FONT_SIZE}" letter-spacing="2" fill="#ffffff">${escapeXml(BRAND_LABEL)}</text>
-  <text x="${SIDE_MARGIN}" y="${headlineTopY + fontSizePx}" font-family="${HEADLINE_FONT}" font-weight="800" font-size="${fontSizePx}" fill="#ffffff">${headlineTspans}</text>
-</svg>`;
+/** Leave the main subject unobscured, with extra contrast under the type. */
+function scrim(textTop: number) {
+  const start = textTop - 440;
+  const height = CARD_HEIGHT - start;
+  return Buffer.from(`<svg width="${CARD_WIDTH}" height="${CARD_HEIGHT}" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <radialGradient id="mark" cx="0" cy="0" r="1">
+        <stop stop-opacity=".8"/>
+        <stop offset=".4" stop-opacity=".55"/>
+        <stop offset="1" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="text" x1="0" y1="0" x2="0" y2="1">
+        <stop stop-opacity="0"/>
+        <stop offset="${155 / height}" stop-opacity=".09"/>
+        <stop offset="${440 / height}" stop-opacity=".56"/>
+        <stop offset="1" stop-opacity=".9"/>
+      </linearGradient>
+    </defs>
+    <rect width="620" height="535" fill="url(#mark)"/>
+    <rect y="${start}" width="${CARD_WIDTH}" height="${height}" fill="url(#text)"/>
+  </svg>`);
 }
 
 export interface SocialCardOptions {
@@ -208,8 +160,9 @@ export interface SocialCardOptions {
  */
 export async function generateInstagramCard(options: SocialCardOptions): Promise<Buffer> {
   ensureFontsRegistered();
-  const overlay = buildOverlaySvg(options.headline);
-  return sharp(options.photo)
+  const [title, logo] = await Promise.all([layoutHeadline(options.headline), brandMark()]);
+  const top = CARD_HEIGHT - BOTTOM_MARGIN - title.info.height;
+  return sharp(options.photo, { limitInputPixels: 32_000_000 })
     .rotate()
     .resize({
       width: CARD_WIDTH,
@@ -217,7 +170,11 @@ export async function generateInstagramCard(options: SocialCardOptions): Promise
       fit: 'cover',
       position: sharp.strategy.attention,
     })
-    .composite([{ input: Buffer.from(overlay), top: 0, left: 0 }])
-    .jpeg({ quality: 88 })
+    .composite([
+      { input: scrim(top), top: 0, left: 0 },
+      { input: logo, top: SIDE_MARGIN, left: SIDE_MARGIN },
+      { input: title.data, top, left: SIDE_MARGIN },
+    ])
+    .jpeg({ quality: 91 })
     .toBuffer();
 }

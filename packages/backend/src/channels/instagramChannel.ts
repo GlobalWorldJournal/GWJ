@@ -1,81 +1,27 @@
-import {
-  DEFAULT_LANGUAGE,
-  articlePublicUrl,
-  isLanguage,
-  type Article,
-  type Language,
-} from '@gwj/shared-types';
+import { articlePublicUrl, LanguageSchema, type Article, type Language } from '@gwj/shared-types';
+import { z } from 'zod';
 import type { Env } from '../env';
-import { logger } from '../logger';
-import { generateInstagramCard } from '../services/socialCardService';
+import { publicCardUrl, renderArticleCard } from '../services/articleCardService';
 import type { UploadService } from '../services/uploadService';
 import type { PublishChannel } from './types';
 
-/** Facebook Graph API base — Instagram Business posting goes through the same API. */
-const GRAPH_API_BASE = 'https://graph.facebook.com/v21.0';
-
-/** Abort an in-flight Graph API request after this long so a hung call never lingers. */
+/** Instagram API with Facebook Login, using the linked Page's token. */
+const GRAPH_API_BASE = 'https://graph.facebook.com/v26.0';
 const INSTAGRAM_TIMEOUT_MS = 10_000;
+const CAPTION_LIMIT = 2_200;
+const ALT_TEXT_LIMIT = 1_000;
 
-/** How long to wait for a media container to finish fetching the image before publishing it. */
-const CONTAINER_POLL_INTERVAL_MS = 1_500;
-const CONTAINER_POLL_ATTEMPTS = 5;
+type Account = { accountId: string; token: string; deleteGrant?: string };
+type CardStore = Pick<UploadService, 'storeImage'>;
+const graphId = z.string().regex(/^[1-9]\d*$/);
+const containerSchema = z.object({
+  accountId: graphId,
+  language: LanguageSchema,
+  containerId: graphId,
+  revision: z.string().min(1),
+  submitted: z.boolean(),
+});
 
-/** `heroImage.url` is always our own CDN (uploaded via uploadService, never a raw external url). */
-const HERO_FETCH_TIMEOUT_MS = 15_000;
-
-/** Key prefix for generated social cards, kept separate from article body images in the bucket. */
-const SOCIAL_CARD_KEY_PREFIX = 'social-cards/';
-
-/**
- * One Instagram Business account binding: a single edition (`language`)
- * delivered to one account, authorized by its LINKED Facebook Page's own
- * access token (the Instagram Graph API has no separate Instagram token — a
- * Business/Creator account is always managed through the Page it's connected
- * to). Reuses the same FACEBOOK_PAGE_TOKEN(_ES) env vars as facebookChannel.ts
- * rather than asking for a second, redundant token; only the account id is
- * Instagram's own.
- */
-interface InstagramAccountConfig {
-  readonly language: Language;
-  resolveAccountId(env: Env): string | undefined;
-  resolveToken(env: Env): string | undefined;
-}
-
-const INSTAGRAM_ACCOUNTS: readonly InstagramAccountConfig[] = [
-  {
-    language: 'en',
-    resolveAccountId: (env) => env.INSTAGRAM_ACCOUNT_ID,
-    resolveToken: (env) => env.FACEBOOK_PAGE_TOKEN,
-  },
-  {
-    language: 'es',
-    resolveAccountId: (env) => env.INSTAGRAM_ACCOUNT_ID_ES,
-    resolveToken: (env) => env.FACEBOOK_PAGE_TOKEN_ES,
-  },
-];
-
-/**
- * Build the caption: title, deck, then the canonical article URL. Instagram
- * never renders a caption's URL as a clickable link — it's included anyway as
- * a readable/copyable reference, the way most news accounts still do, not
- * because a reader can tap it.
- */
-function buildCaption(article: Article, url: string): string {
-  const lines = [article.title];
-  const deck = article.deck?.trim();
-  if (deck && deck.length > 0) lines.push(deck);
-  lines.push(url);
-  return lines.join('\n\n');
-}
-
-interface InstagramPostRef {
-  mediaId: string;
-}
-
-const SETTLED_ERROR_CODES = new Set([100]); // "Unsupported post request" — usually a since-deleted object.
-
-/** A failed Graph API call (non-OK reply, timeout, network, a container that never finished). */
 export class InstagramError extends Error {
   constructor(
     readonly method: string,
@@ -86,154 +32,242 @@ export class InstagramError extends Error {
   }
 }
 
-async function callGraph(
-  path: string,
-  token: string,
-  method: 'GET' | 'POST' | 'DELETE',
-  params: Record<string, string>,
-): Promise<Record<string, unknown> | undefined> {
-  const url = new URL(`${GRAPH_API_BASE}${path}`);
-  url.searchParams.set('access_token', token);
-  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
-
-  let res: Response;
-  try {
-    res = await fetch(url, { method, signal: AbortSignal.timeout(INSTAGRAM_TIMEOUT_MS) });
-  } catch (err) {
-    throw new InstagramError(path, err instanceof Error ? err.message : String(err));
+function parseContainer(ref: Record<string, unknown>, account: Account, language: Language) {
+  const result = containerSchema.safeParse(ref);
+  if (
+    !result.success ||
+    result.data.accountId !== account.accountId ||
+    result.data.language !== language
+  ) {
+    throw new InstagramError('container', 'delivery does not match this account and edition');
   }
-  const body = (await res.json().catch(() => undefined)) as Record<string, unknown> | undefined;
-  if (res.ok) return body;
-  const error = (body as { error?: { message?: string; code?: number } } | undefined)?.error;
-  if (error?.code !== undefined && SETTLED_ERROR_CODES.has(error.code)) {
-    logger.info('instagram: nothing left to do', { path, code: error.code });
-    return undefined;
-  }
-  throw new InstagramError(path, `HTTP ${res.status} ${error?.message ?? ''}`.trim());
+  return result.data;
 }
 
-/**
- * Poll a freshly-created media container until Instagram has finished
- * fetching the image (`status_code: FINISHED`) or give up. Publishing a
- * container that's still `IN_PROGRESS` is a common, well-documented source of
- * failures in the Content Publishing API — most containers finish almost
- * immediately, but a slow CDN fetch can take a few seconds.
- */
-async function waitUntilFinished(containerId: string, token: string): Promise<void> {
-  for (let attempt = 0; attempt < CONTAINER_POLL_ATTEMPTS; attempt++) {
-    const status = await callGraph(`/${containerId}`, token, 'GET', { fields: 'status_code' });
-    const statusCode = status?.status_code;
-    if (statusCode === 'FINISHED') return;
-    if (statusCode === 'ERROR')
-      throw new InstagramError('media', 'container failed to process the image');
-    await new Promise((resolve) => setTimeout(resolve, CONTAINER_POLL_INTERVAL_MS));
+function fit(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  let result = '';
+  for (const { segment } of new Intl.Segmenter().segment(text)) {
+    if (result.length + segment.length >= limit) break;
+    result += segment;
   }
-  // Not confirmed FINISHED after polling — try publishing anyway; Instagram
-  // itself will reject it if it's genuinely not ready, and the job retries.
+  return `${result.trimEnd()}…`;
 }
 
-/**
- * Download the article's hero photo from our own CDN and composite it into a
- * branded headline card, then store that card and return its own CDN url —
- * the way most news accounts actually post to Instagram, rather than the
- * bare hero photo. Rejects (not a no-op) on any failure: the outbox retries
- * the publish job rather than falling back to posting the unbranded photo.
- */
-async function buildAndUploadCard(
-  article: Article,
-  heroImageUrl: string,
-  uploadService: UploadService,
-): Promise<string> {
-  let photoRes: Response;
-  try {
-    photoRes = await fetch(heroImageUrl, { signal: AbortSignal.timeout(HERO_FETCH_TIMEOUT_MS) });
-  } catch (err) {
-    throw new InstagramError(
-      'social-card',
-      `could not fetch hero image: ${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
-  if (!photoRes.ok) {
-    throw new InstagramError('social-card', `hero image fetch failed (HTTP ${photoRes.status})`);
-  }
-  const photo = Buffer.from(await photoRes.arrayBuffer());
-  const card = await generateInstagramCard({ photo, headline: article.title });
-  const { url } = await uploadService.storeImage(
-    card,
-    'instagram-card.jpg',
-    'image/jpeg',
-    SOCIAL_CARD_KEY_PREFIX,
+function comparable(text: string): string {
+  return text
+    .normalize()
+    .toLowerCase()
+    .replace(/\s+/gu, ' ')
+    .replace(/[.!?…]+$/u, '')
+    .trim();
+}
+
+/** Keep the entire canonical URL and avoid repeating a headline as its own summary. */
+function cardText(article: Article, domain: string) {
+  const url = articlePublicUrl(domain, article.language, article.slug);
+  const suffix = `\n\n${url}`;
+  const budget = CAPTION_LIMIT - suffix.length;
+  if (budget < 1) throw new InstagramError('media', 'article URL exceeds caption limit');
+
+  const title = article.title.trim();
+  const deck = article.deck?.trim();
+  const headline = comparable(title);
+  const copy = deck && comparable(deck) !== headline ? `${title}\n\n${deck}` : title;
+  const description = [article.heroImage?.alt?.trim(), article.heroImage?.caption?.trim()].find(
+    (photo) => photo && comparable(photo) !== headline,
   );
-  return url;
+  const labels = {
+    en: ['Headline “', '”.'],
+    es: ['Titular «', '».'],
+    fr: ['Titre «\u202f', '\u202f».'],
+  } as const satisfies Record<Language, readonly [string, string]>;
+  const [label, end] = labels[article.language];
+  const reserved = description ? Math.min(description.length, ALT_TEXT_LIMIT / 2) + 1 : 0;
+  const heading = label + fit(title, ALT_TEXT_LIMIT - label.length - end.length - reserved) + end;
+  return {
+    caption: fit(copy, budget) + suffix,
+    alt_text: fit([heading, description].filter(Boolean).join(' '), ALT_TEXT_LIMIT),
+  };
 }
 
-/**
- * Build one Instagram Business account channel from an
- * {@link InstagramAccountConfig} entry. Instagram has no text-only post, so an
- * article with no hero image is skipped for this channel, not an error.
- * Publishing is three steps: build+upload the branded card, create a media
- * container from it, then publish the container. There is no supported way
- * to edit a published post's image or caption through this API, so this
- * channel has no `update` — a visible edit simply leaves the Instagram post
- * as originally posted, the same honest limitation Telegram's own channel
- * documents for its pre-edit-tracking posts.
- */
+/** Only fixed operation names and numeric error codes can reach the outbox or logs. */
+async function callGraph(
+  account: Account,
+  operation: 'media' | 'media_publish' | 'status' | 'retract',
+  id: string,
+  fields?: Record<string, string>,
+): Promise<Record<string, unknown>> {
+  const method = operation === 'status' ? 'GET' : operation === 'retract' ? 'DELETE' : 'POST';
+  const suffix =
+    operation === 'status' ? '?fields=status_code' : operation === 'retract' ? '' : `/${operation}`;
+  let response: Response;
+  try {
+    response = await fetch(`${GRAPH_API_BASE}/${id}${suffix}`, {
+      method,
+      headers: { Authorization: `Bearer ${account.token}` },
+      body: fields ? new URLSearchParams(fields) : undefined,
+      redirect: 'error',
+      signal: AbortSignal.timeout(INSTAGRAM_TIMEOUT_MS),
+    });
+  } catch {
+    throw new InstagramError(operation, 'network request failed');
+  }
+  const result = z.record(z.unknown()).safeParse(await response.json().catch(() => null));
+  if (response.ok && result.success && !result.data.error) return result.data;
+  const error = z.object({ code: z.number().int() }).safeParse(result.data?.error);
+  const detail = error.success ? `, Graph code ${error.data.code}` : '';
+  throw new InstagramError(operation, `invalid response, HTTP ${response.status}${detail}`);
+}
+
+function responseId(data: Record<string, unknown>, operation: string): string {
+  const id = graphId.safeParse(data.id);
+  if (!id.success) throw new InstagramError(operation, 'no valid ID in the reply');
+  return id.data;
+}
+
 function buildInstagramChannel(
   env: Env,
-  config: InstagramAccountConfig,
-  uploadService: UploadService,
+  language: Language,
+  account: Account | undefined,
+  upload: CardStore,
+  render: typeof renderArticleCard,
 ): PublishChannel {
-  const accountId = config.resolveAccountId(env);
-  const token = config.resolveToken(env);
-  const { language } = config;
-
   return {
     name: `instagram:${language}`,
-    platform: 'facebook', // Instagram posting rides the same Graph API/credentials as its linked Page.
+    platform: 'instagram',
+    usesCheckpoints: true,
     servesLanguage: (lang) => lang === language,
-    isEnabled: () => Boolean(accountId && token),
-    async publish(article: Article) {
-      if (!accountId || !token) return;
-      const articleLanguage = isLanguage(article.language) ? article.language : DEFAULT_LANGUAGE;
-      if (articleLanguage !== language) return;
-      if (!article.heroImage?.url) return; // No image, no Instagram post — nothing to skip to, it's a no-op.
+    isEnabled: () => Boolean(account),
+    async publish(article, { pending, checkpoint }) {
+      if (
+        !account ||
+        article.language !== language ||
+        article.status !== 'published' ||
+        !article.heroImage?.url
+      ) {
+        if (pending) throw new InstagramError('container', 'cannot resume this delivery');
+        return;
+      }
+      if (!pending && env.INSTAGRAM_FEATURED_ONLY === true && !(article.featured > 0)) return;
+      if (!checkpoint) throw new InstagramError('media', 'publishing requires a durable outbox');
+      const { accountId } = account;
+      let state = pending && parseContainer(pending, account, language);
+      // A timeout may follow a successful POST. IG does not expose the published ID
+      // on its container, so never replay an ambiguous request or create a second post.
+      if (state?.submitted) {
+        throw new InstagramError(
+          'media_publish',
+          'publication unconfirmed, reconciliation required',
+        );
+      }
+      if (!state || state.revision !== article.updatedAt) {
+        const text = cardText(article, env.FEDIVERSE_DOMAIN);
+        let imageUrl: string;
+        try {
+          const card = await render(article, env.CDN_BASE_URL);
+          const stored = await upload.storeImage(
+            card,
+            'instagram-card.jpg',
+            'image/jpeg',
+            'social-cards/',
+          );
+          imageUrl = publicCardUrl(stored.url, env.CDN_BASE_URL);
+        } catch {
+          throw new InstagramError('social-card', 'could not prepare the article card');
+        }
+        const container = await callGraph(account, 'media', accountId, {
+          image_url: imageUrl,
+          ...text,
+        });
+        state = {
+          accountId,
+          language,
+          containerId: responseId(container, 'media'),
+          revision: article.updatedAt,
+          submitted: false,
+        };
+        await checkpoint(state);
+      }
 
-      const cardUrl = await buildAndUploadCard(article, article.heroImage.url, uploadService);
-      const caption = buildCaption(
-        article,
-        articlePublicUrl(env.FEDIVERSE_DOMAIN, language, article.slug),
-      );
-      const container = await callGraph(`/${accountId}/media`, token, 'POST', {
-        image_url: cardUrl,
-        caption,
+      // Poll once per outbox attempt. Backoff leaves time for Meta to fetch the card
+      // without holding up the rest of the outbox or uploading another copy.
+      const status = await callGraph(account, 'status', state.containerId);
+      if (status.id !== undefined && status.id !== state.containerId) {
+        throw new InstagramError('status', 'unexpected container ID');
+      }
+      if (status.status_code !== 'FINISHED') {
+        const code = z
+          .enum(['IN_PROGRESS', 'ERROR', 'EXPIRED', 'PUBLISHED'])
+          .safeParse(status.status_code);
+        throw new InstagramError(
+          'status',
+          `cannot publish container in state ${code.data ?? 'UNKNOWN'}`,
+        );
+      }
+      await checkpoint({ ...state, submitted: true });
+      const published = await callGraph(account, 'media_publish', accountId, {
+        creation_id: state.containerId,
       });
-      const containerId = container?.id as string | undefined;
-      if (!containerId) throw new InstagramError('media', 'no container id in the reply');
-
-      await waitUntilFinished(containerId, token);
-
-      const published = await callGraph(`/${accountId}/media_publish`, token, 'POST', {
-        creation_id: containerId,
-      });
-      const mediaId = published?.id as string | undefined;
-      if (!mediaId) throw new InstagramError('media_publish', 'no media id in the reply');
-      return { mediaId };
+      return { accountId, language, mediaId: responseId(published, 'media_publish') };
     },
-    async retract(ref: Record<string, unknown>) {
-      if (!token || typeof ref.mediaId !== 'string') return;
-      const typedRef = ref as unknown as InstagramPostRef;
-      await callGraph(`/${typedRef.mediaId}`, token, 'DELETE', {});
+    async retract(ref) {
+      // Existing posts recorded before checkpoints only have a mediaId.
+      if (
+        !account ||
+        (ref.accountId !== undefined && ref.accountId !== account.accountId) ||
+        (ref.language !== undefined && ref.language !== language)
+      ) {
+        throw new InstagramError('retract', 'withdrawal requires the original account and edition');
+      }
+      if (ref._pendingDeliveryId !== undefined) {
+        const state = parseContainer(ref, account, language);
+        if (!state.submitted) return;
+        throw new InstagramError('retract', 'missing published ID, reconciliation required');
+      }
+      const mediaId = responseId({ id: ref.mediaId }, 'retract');
+      // Facebook Login requires a User grant with instagram_manage_contents for DELETE.
+      const token = account.deleteGrant;
+      if (!token || /\s/.test(token) || token === account.token) {
+        throw new InstagramError('retract', 'a Facebook User grant is required for withdrawal');
+      }
+      const result = await callGraph({ ...account, token }, 'retract', mediaId);
+      if (result.success !== true || result.deleted_id !== mediaId) {
+        throw new InstagramError('retract', 'withdrawal unconfirmed');
+      }
     },
   };
 }
 
-/**
- * Build every configured Instagram account channel (one per edition in
- * {@link INSTAGRAM_ACCOUNTS}). Each self-disables when its account id or
- * (shared, Page-level) token env var is absent. `uploadService` stores each
- * generated social card — the same service instance the admin API uploads
- * article images through, not a second S3 client.
- */
-export function instagramChannels(env: Env, uploadService: UploadService): PublishChannel[] {
-  return INSTAGRAM_ACCOUNTS.map((config) => buildInstagramChannel(env, config, uploadService));
+export function instagramChannels(
+  env: Env,
+  upload: CardStore,
+  render = renderArticleCard,
+): PublishChannel[] {
+  const editions = [
+    ['en', env.INSTAGRAM_ACCOUNT_ID, env.FACEBOOK_PAGE_TOKEN, env.INSTAGRAM_DELETE_USER_TOKEN],
+    [
+      'es',
+      env.INSTAGRAM_ACCOUNT_ID_ES,
+      env.FACEBOOK_PAGE_TOKEN_ES,
+      env.INSTAGRAM_DELETE_USER_TOKEN_ES,
+    ],
+    [
+      'fr',
+      env.INSTAGRAM_ACCOUNT_ID_FR,
+      env.FACEBOOK_PAGE_TOKEN_FR,
+      env.INSTAGRAM_DELETE_USER_TOKEN_FR,
+    ],
+  ] as const;
+  return editions.map(([language, accountId, token, deleteGrant]) => {
+    const shared = editions.some(
+      ([other, id, grant]) =>
+        other !== language && id && grant && (id === accountId || grant === token),
+    );
+    const account =
+      !shared && accountId && graphId.safeParse(accountId).success && token && !/\s/.test(token)
+        ? { accountId, token, deleteGrant }
+        : undefined;
+    return buildInstagramChannel(env, language, account, upload, render);
+  });
 }

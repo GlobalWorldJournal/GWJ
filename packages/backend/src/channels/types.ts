@@ -6,6 +6,8 @@ export type ChannelPlatform =
   | 'telegram'
   | 'whatsapp'
   | 'facebook'
+  | 'instagram'
+  | 'threads'
   | 'mention'
   | 'indexnow';
 
@@ -13,6 +15,10 @@ export type ChannelPlatform =
 export interface DeliveryContext {
   /** Unique per publication, stable across retries of it (the job's id). */
   deliveryId: number;
+  /** Durable, non-secret progress from a previous attempt of this same job. */
+  pending?: Record<string, unknown>;
+  /** Save a resumable reference before a remote side effect. Available on opt-in channels. */
+  checkpoint?(ref: Record<string, unknown>): Promise<void>;
 }
 
 /**
@@ -41,6 +47,8 @@ export interface PublishChannel {
   readonly name: string;
   /** The destination platform this channel delivers to. */
   readonly platform: ChannelPlatform;
+  /** Opt into durable checkpoints. Retraction must also handle an unfinished reference. */
+  readonly usesCheckpoints?: true;
   /** Whether this channel handles articles in the given edition/language. */
   servesLanguage(language: Language): boolean;
   /** Whether this channel is active in the current process (config/credentials present). */

@@ -4,17 +4,20 @@ import {
   ActiveAdQuerySchema,
   CATEGORIES,
   categorySlug,
+  InstagramFeedQuerySchema,
   PopularArticlesQuerySchema,
   PublicArticleListQuerySchema,
   TakedownRequestInputSchema,
   type ActiveAdQuery,
   type ActiveAdResponse,
+  type Language,
   type PopularArticles,
   type PopularArticlesQuery,
   type PublicArticleListQuery,
   type TakedownRequestInput,
 } from '@gwj/shared-types';
 import { adCampaignService } from '../services/adCampaignService';
+import { instagramFeed } from '../db/repositories/instagramFeedRepository';
 import { articleService } from '../services/articleService';
 import { takedownService } from '../services/takedownService';
 import { validate } from '../middleware/validate';
@@ -50,6 +53,16 @@ export function createPublicRouter(): Router {
     if (req.method === 'GET') res.set('Cache-Control', PUBLIC_CACHE_CONTROL);
     next();
   });
+
+  router.get(
+    '/instagram',
+    validate(InstagramFeedQuerySchema, 'query'),
+    async (req: Request, res: Response) => {
+      const { language } = req.validatedQuery as { language: Language };
+      // A withdrawn story must not linger in a cached profile link.
+      res.set('Cache-Control', 'no-store').json(await instagramFeed(language));
+    },
+  );
 
   router.get(
     '/articles',

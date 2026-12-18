@@ -6,6 +6,7 @@ import type { Article, ArticleRevisionSummary } from '@gwj/shared-types';
 import { AuthContext, type AuthState } from '../useAuth';
 
 const getAdminArticle = vi.fn<(...args: unknown[]) => Promise<Article>>();
+const getArticleCard = vi.fn<(...args: unknown[]) => Promise<Blob>>();
 const updateArticle = vi.fn<(...args: unknown[]) => Promise<Article>>();
 const publishArticle = vi.fn<(...args: unknown[]) => Promise<Article>>();
 const unpublishArticle = vi.fn<(...args: unknown[]) => Promise<Article>>();
@@ -20,6 +21,7 @@ vi.mock('../../lib/api', async () => {
   return {
     ...actual,
     getAdminArticle: (...args: unknown[]) => getAdminArticle(...args),
+    getArticleCard: (...args: unknown[]) => getArticleCard(...args),
     updateArticle: (...args: unknown[]) => updateArticle(...args),
     publishArticle: (...args: unknown[]) => publishArticle(...args),
     unpublishArticle: (...args: unknown[]) => unpublishArticle(...args),
@@ -85,6 +87,7 @@ function renderEditor(path = `/admin/articles/${ARTICLE_ID}`) {
 
 beforeEach(() => {
   getAdminArticle.mockReset();
+  getArticleCard.mockReset();
   updateArticle.mockReset();
   publishArticle.mockReset();
   unpublishArticle.mockReset();
@@ -96,6 +99,74 @@ beforeEach(() => {
 });
 
 describe('Editor', () => {
+  it('previews a private draft on demand, downloads the same JPEG and clears it on edit', async () => {
+    const jpeg = new Blob(['card'], { type: 'image/jpeg' });
+    const createObjectURL = vi.fn(() => 'blob:private-card');
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static override createObjectURL = createObjectURL;
+        static override revokeObjectURL = revokeObjectURL;
+      },
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    getAdminArticle.mockResolvedValueOnce(
+      article({
+        status: 'draft',
+        firstPublishedAt: null,
+        publishedAt: null,
+        heroImage: { url: 'https://cdn.example.test/articles/hero.jpg', alt: 'Photo' },
+      }),
+    );
+    getArticleCard.mockResolvedValueOnce(jpeg);
+    renderEditor();
+    const preview = await screen.findByRole('button', { name: 'Preview social card' });
+    expect(getArticleCard).not.toHaveBeenCalled();
+    fireEvent.click(preview);
+    const image = await screen.findByAltText('Social card: Original headline');
+    expect(image).toHaveAttribute('src', 'blob:private-card');
+    expect(createObjectURL).toHaveBeenCalledWith(jpeg);
+    const download = screen.getByRole('link', { name: 'Download JPEG' });
+    expect(download).toHaveAttribute('href', 'blob:private-card');
+    expect(download).toHaveAttribute('download', 'gwj-original-headline.jpg');
+    expect(getArticleCard).toHaveBeenCalledExactlyOnceWith(
+      'test-token',
+      ARTICLE_ID,
+      expect.anything(),
+    );
+    expect(updateArticle).not.toHaveBeenCalled();
+    expect(publishArticle).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByDisplayValue('Original headline'), {
+      target: { value: 'Updated' },
+    });
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:private-card');
+    expect(download).not.toBeInTheDocument();
+    expect(screen.getByText(/Save the article to preview/)).toBeInTheDocument();
+  });
+
+  it('allows retry after a preview error and cancels an in-flight preview when hidden', async () => {
+    getAdminArticle.mockResolvedValueOnce(
+      article({
+        heroImage: { url: 'https://cdn.example.test/articles/hero.jpg', alt: 'Photo' },
+      }),
+    );
+    getArticleCard.mockRejectedValueOnce(new Error('Could not download the hero image.'));
+    getArticleCard.mockImplementationOnce(() => new Promise<Blob>(() => undefined));
+    renderEditor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview social card' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not download the hero image.',
+    );
+    expect(screen.queryByRole('link', { name: 'Download JPEG' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(getArticleCard).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide social card' }));
+    expect(getArticleCard.mock.calls[1]?.[2]).toMatchObject({ aborted: true });
+  });
+
   it('loads the article by id (not from a first-page listing)', async () => {
     getAdminArticle.mockResolvedValueOnce(article());
     renderEditor();
