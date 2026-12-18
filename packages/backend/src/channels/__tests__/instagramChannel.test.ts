@@ -7,7 +7,7 @@ const CDN = 'https://cdn.example.test';
 const CARD = `${CDN}/articles/social-cards/card.jpg`;
 const PHOTO = `${CDN}/articles/bridge.jpg`;
 const GRAPH = 'https://graph.facebook.com/v26.0';
-const DIRECT = 'https://graph.instagram.com/v27.0';
+const UNIFIED = 'https://graph.facebook.com/v27.0';
 const story = {
   language: 'en',
   status: 'published',
@@ -71,71 +71,69 @@ describe('instagramChannels', () => {
     ['en', '11', 'globalworldjournal'],
     ['es', '22', 'gwj_es'],
   ] as const) {
-    it(`uses only the ${language} Instagram Login grant and host for all stages`, async () => {
+    it(`uses only the ${language} Unified Login grant and Graph version for all stages`, async () => {
       const { channel, context } = setup(
         {
-          INSTAGRAM_ACCESS_TOKEN: 'direct-en',
-          INSTAGRAM_ACCESS_TOKEN_ES: 'direct-es',
+          INSTAGRAM_ACCESS_TOKEN: 'bisu-en',
+          INSTAGRAM_ACCESS_TOKEN_ES: 'bisu-es',
           INSTAGRAM_PAGE_TOKEN: 'dedicated-page-en',
           INSTAGRAM_PAGE_TOKEN_ES: 'dedicated-page-es',
         },
         language,
       );
-      graph.mockResolvedValueOnce(Response.json({ id: '999', user_id: accountId, username }));
+      graph.mockResolvedValueOnce(Response.json({ data: [{ id: accountId, username }] }));
       ready();
       expect(await channel.checkConnection?.()).toBe('verified');
       const post = await channel.publish({ ...story, language }, context);
-      const identity = { accountId, language, instagramLogin: true };
+      const identity = { accountId, language, unifiedLogin: true };
       expect(post).toEqual({ ...identity, mediaId: '44' });
       expect(context.checkpoint.mock.calls).toEqual([
         [{ ...state, ...identity }],
         [{ ...state, ...identity, submitted: true }],
       ]);
       expect(graph.mock.calls.map(([url]) => url)).toEqual([
-        `${DIRECT}/me?fields=user_id,username`,
-        `${DIRECT}/${accountId}/media`,
-        `${DIRECT}/33?fields=status_code`,
-        `${DIRECT}/${accountId}/media_publish`,
+        `${UNIFIED}/me/assigned_instagram_accounts?fields=id,username`,
+        `${UNIFIED}/${accountId}/media`,
+        `${UNIFIED}/33?fields=status_code`,
+        `${UNIFIED}/${accountId}/media_publish`,
       ]);
       for (const [, request] of graph.mock.calls) {
         expect(request).toMatchObject({
-          headers: { Authorization: `Bearer direct-${language}` },
+          headers: { Authorization: `Bearer bisu-${language}` },
           redirect: 'error',
         });
-        expect(String(request?.body)).not.toContain('direct-');
+        expect(String(request?.body)).not.toContain('bisu-');
       }
     });
   }
 
-  it('never falls back to Page grants after invalid, duplicated or refused direct grants', async () => {
+  it('never falls back to Page grants after invalid, duplicated or refused Unified Login grants', async () => {
     for (const config of [
       { INSTAGRAM_ACCESS_TOKEN: 'bad token' },
       { INSTAGRAM_ACCESS_TOKEN: 'same', INSTAGRAM_ACCESS_TOKEN_ES: 'same' },
-      { INSTAGRAM_ACCESS_TOKEN: 'direct-en', INSTAGRAM_ACCOUNT_ID_ES: '11' },
+      { INSTAGRAM_ACCESS_TOKEN: 'bisu-en', INSTAGRAM_ACCOUNT_ID_ES: '11' },
     ]) {
       expect(setup(config).channel.isEnabled()).toBe(false);
     }
-    const { channel, context } = setup({ INSTAGRAM_ACCESS_TOKEN: 'direct-en' });
-    graph.mockResolvedValueOnce(
-      Response.json({ error: { message: 'direct-en' } }, { status: 403 }),
-    );
+    const { channel, context } = setup({ INSTAGRAM_ACCESS_TOKEN: 'bisu-en' });
+    graph.mockResolvedValueOnce(Response.json({ error: { message: 'bisu-en' } }, { status: 403 }));
     expect(await channel.checkConnection?.()).toBe('unverified');
     graph.mockResolvedValueOnce(
-      Response.json({ error: { code: 190, message: 'direct-en' } }, { status: 401 }),
+      Response.json({ error: { code: 190, message: 'bisu-en' } }, { status: 401 }),
     );
     await expect(channel.publish(story, context)).rejects.toThrow(
       /^instagram media: invalid response, HTTP 401, Graph code 190$/,
     );
     expect(graph.mock.calls.map(([url]) => url)).toEqual([
-      `${DIRECT}/me?fields=user_id,username`,
-      `${DIRECT}/11/media`,
+      `${UNIFIED}/me/assigned_instagram_accounts?fields=id,username`,
+      `${UNIFIED}/11/media`,
     ]);
   });
 
-  it('cannot switch APIs during a retry or send a direct post to Facebook for withdrawal', async () => {
-    const { channel, context } = setup({ INSTAGRAM_ACCESS_TOKEN: 'direct-en' });
+  it('cannot switch APIs during a retry or use Page credentials on a Unified Login post for withdrawal', async () => {
+    const { channel, context } = setup({ INSTAGRAM_ACCESS_TOKEN: 'bisu-en' });
     const page = setup().channel;
-    const pending = { ...state, instagramLogin: true, _pendingDeliveryId: 7 };
+    const pending = { ...state, unifiedLogin: true, _pendingDeliveryId: 7 };
     await expect(page.publish(story, { ...context, pending })).rejects.toThrow(InstagramError);
     await expect(channel.publish(story, { ...context, pending: state })).rejects.toThrow(
       InstagramError,
@@ -144,7 +142,7 @@ describe('instagramChannels', () => {
     await expect(channel.retract?.({ ...pending, submitted: true })).rejects.toThrow(
       'reconciliation required',
     );
-    const post = { accountId: '11', language: 'en', instagramLogin: true, mediaId: '44' };
+    const post = { accountId: '11', language: 'en', unifiedLogin: true, mediaId: '44' };
     for (const ch of [page, channel]) {
       await expect(ch.retract?.(post)).rejects.toThrow('manual withdrawal');
     }

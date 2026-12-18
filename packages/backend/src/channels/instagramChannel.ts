@@ -14,7 +14,7 @@ import {
 } from '../services/articleCardService';
 import type { UploadService } from '../services/uploadService';
 import type { PublishChannel } from './types';
-import { checkEditionProfile, INSTAGRAM_GRAPH, INSTAGRAM_LOGIN_GRAPH } from './metaIdentity';
+import { checkEditionProfile, INSTAGRAM_GRAPH, INSTAGRAM_UNIFIED_GRAPH } from './metaIdentity';
 
 const INSTAGRAM_TIMEOUT_MS = 10_000;
 const CAPTION_LIMIT = 2_200;
@@ -23,7 +23,7 @@ const ALT_TEXT_LIMIT = 1_000;
 type Account = {
   accountId: string;
   token: string;
-  instagramLogin: boolean;
+  unifiedLogin: boolean;
   deleteGrant?: string;
 };
 type CardStore = Pick<UploadService, 'storeImage'>;
@@ -31,7 +31,7 @@ const graphId = z.string().regex(/^[1-9]\d*$/);
 const containerSchema = z.object({
   accountId: graphId,
   language: LanguageSchema,
-  instagramLogin: z.literal(true).optional(),
+  unifiedLogin: z.literal(true).optional(),
   containerId: graphId,
   revision: z.string().min(1),
   submitted: z.boolean(),
@@ -52,7 +52,7 @@ function parseContainer(ref: Record<string, unknown>, account: Account, language
   if (
     !result.success ||
     result.data.accountId !== account.accountId ||
-    (result.data.instagramLogin === true) !== account.instagramLogin ||
+    (result.data.unifiedLogin === true) !== account.unifiedLogin ||
     result.data.language !== language
   ) {
     throw new InstagramError('container', 'delivery does not match this account and edition');
@@ -119,7 +119,7 @@ async function callGraph(
     operation === 'status' ? '?fields=status_code' : operation === 'retract' ? '' : `/${operation}`;
   let response: Response;
   try {
-    const base = account.instagramLogin ? INSTAGRAM_LOGIN_GRAPH : INSTAGRAM_GRAPH;
+    const base = account.unifiedLogin ? INSTAGRAM_UNIFIED_GRAPH : INSTAGRAM_GRAPH;
     response = await fetch(`${base}/${id}${suffix}`, {
       method,
       headers: { Authorization: `Bearer ${account.token}` },
@@ -161,7 +161,7 @@ function buildInstagramChannel(
       language === 'en' || language === 'es'
         ? () =>
             checkEditionProfile(
-              account?.instagramLogin ? 'instagram-login' : 'instagram',
+              account?.unifiedLogin ? 'instagram-unified' : 'instagram',
               account,
               language,
             )
@@ -173,11 +173,11 @@ function buildInstagramChannel(
       }
       const { accountId } = account;
       // Keep legacy Page references backward-compatible. A container created
-      // through one login must never be resumed on the other Graph host.
+      // through one login must never be resumed using the other login type.
       const identity = {
         accountId,
         language,
-        ...(account.instagramLogin ? { instagramLogin: true as const } : {}),
+        ...(account.unifiedLogin ? { unifiedLogin: true as const } : {}),
       };
       let state = pending && parseContainer(pending, account, language);
       // A timeout may follow a successful POST. IG does not expose the published ID
@@ -256,8 +256,8 @@ function buildInstagramChannel(
       const mediaId = responseId({ id: ref.mediaId }, 'retract');
       // Meta supports media deletion only via Facebook Login. Preserve the
       // delivery for manual reconciliation even if the configured login changes.
-      if (account.instagramLogin || ref.instagramLogin !== undefined) {
-        throw new InstagramError('retract', 'Instagram Login requires manual withdrawal');
+      if (account.unifiedLogin || ref.unifiedLogin !== undefined) {
+        throw new InstagramError('retract', 'Unified Login requires manual withdrawal');
       }
       // Facebook Login requires a User grant with instagram_manage_contents for DELETE.
       const token = account.deleteGrant;
@@ -300,7 +300,7 @@ export function instagramChannels(
       false,
     ],
   ] as const;
-  return editions.map(([language, accountId, token, deleteGrant, instagramLogin]) => {
+  return editions.map(([language, accountId, token, deleteGrant, unifiedLogin]) => {
     const shared = editions.some(
       ([other, id, grant]) =>
         other !== language && id && grant && (id === accountId || grant === token),
@@ -310,8 +310,8 @@ export function instagramChannels(
         ? {
             accountId,
             token,
-            instagramLogin,
-            deleteGrant: instagramLogin ? undefined : deleteGrant,
+            unifiedLogin,
+            deleteGrant: unifiedLogin ? undefined : deleteGrant,
           }
         : undefined;
     return buildInstagramChannel(env, language, account, upload, render);

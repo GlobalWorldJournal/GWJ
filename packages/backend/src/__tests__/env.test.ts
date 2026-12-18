@@ -127,7 +127,7 @@ describe('env — Telegram channel config (optional)', () => {
 });
 
 describe('env — Facebook / Instagram channel config (optional)', () => {
-  it('reads direct Instagram grants separately and ignores unconfigured slots', () => {
+  it('reads Unified Login grants separately and ignores unconfigured slots', () => {
     for (const placeholder of ['', '-', 'set-out-of-band']) {
       applyEnv({
         ...baseEnv(),
