@@ -235,6 +235,34 @@ describe('GWJ MCP tools', () => {
     }
   });
 
+  it('lists only eligible writers and replaces a cross-section byline on every desk', async () => {
+    const client = mockClient();
+    client.createArticle.mockResolvedValue(sampleArticle());
+    mcpClient = await connect(client);
+    for (const language of ['en', 'es', 'fr'] as const) {
+      for (const category of CATEGORIES) {
+        const response = await mcpClient.callTool({
+          name: 'list_writers',
+          arguments: { language, category },
+        });
+        const rows = response.content as Array<{ text: string }>;
+        const writers = JSON.parse(rows[0]?.text ?? '[]') as { name: string; beats: string[] }[];
+        expect(writers.length).toBeGreaterThan(1);
+        for (const writer of writers) expect(writer.beats).toEqual([category]);
+        const title = 'A new story';
+        const author = category === 'Politics' ? 'Clara Valdés' : 'Thomas Brennan';
+        const created = await mcpClient.callTool({
+          name: 'create_article',
+          arguments: { title, language, category, author, body: 'The new story.', draft: true },
+        });
+        expect(created.isError).toBeFalsy();
+        const actual = client.createArticle.mock.calls.at(-1)?.[0].author;
+        expect(actual).toBe(pickWriter(category, title, language).name);
+        expect(writers.some((w) => w.name === actual)).toBe(true);
+      }
+    }
+  });
+
   it('rejects create_article with an invalid category and never calls the client', async () => {
     const client = mockClient();
     mcpClient = await connect(client);

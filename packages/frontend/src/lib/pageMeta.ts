@@ -5,7 +5,7 @@ import {
   type PublicArticle,
   type Writer,
 } from '@gwj/shared-types';
-import { categoryLabel, translate, writerBeats, writerTitle } from './dictionary';
+import { categoryLabel, translate, writerTitle } from './dictionary';
 import { firstParagraphText } from '../worker/markdown';
 
 /**
@@ -60,7 +60,7 @@ export function authorMeta(writer: Writer | undefined, lang: Language): PageMeta
     description: translate(lang, 'metaAuthorDescription', {
       x: writer.name,
       y: title,
-      z: writerBeats(writer.beats, lang),
+      z: categoryLabel(writer.beats[0], lang),
     }),
   };
 }

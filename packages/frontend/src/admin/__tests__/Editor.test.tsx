@@ -2,7 +2,13 @@ import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { RouterProvider, createMemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { Article, ArticleRevisionSummary } from '@gwj/shared-types';
+import {
+  type Article,
+  type ArticleRevisionSummary,
+  CATEGORIES,
+  pickWriter,
+  writersForCategory,
+} from '@gwj/shared-types';
 import { AuthContext, type AuthState } from '../useAuth';
 
 const getAdminArticle = vi.fn<(...args: unknown[]) => Promise<Article>>();
@@ -228,26 +234,40 @@ describe('Editor', () => {
 });
 
 describe('Editor workflow', () => {
-  it('picks the byline from the writer roster', async () => {
+  it('offers only the edition’s staff for each section and uses the latest title when changing sections', async () => {
     getAdminArticle.mockResolvedValueOnce(article());
     renderEditor();
-    const select = await screen.findByDisplayValue('Sofia Marchetti — World, Politics');
-    expect(select.tagName).toBe('SELECT');
+    const author = await screen.findByRole('combobox', { name: 'Author' });
+    const category = screen.getByRole('combobox', { name: 'Category' });
+    const language = screen.getByRole('combobox', { name: 'Edition' });
+    expect(author).toHaveValue('Sofia Marchetti');
+    const title = 'Updated headline';
+    fireEvent.change(screen.getByDisplayValue('Original headline'), { target: { value: title } });
+    for (const edition of ['en', 'es', 'fr'] as const) {
+      fireEvent.change(language, { target: { value: edition } });
+      for (const section of CATEGORIES) {
+        const changed = (category as HTMLSelectElement).value !== section;
+        fireEvent.change(category, { target: { value: section } });
+        const options = within(author)
+          .getAllByRole('option')
+          .map((item) => item.getAttribute('value'));
+        expect(options).toEqual(['', ...writersForCategory(section, edition).map((w) => w.name)]);
+        if (changed) expect(author).toHaveValue(pickWriter(section, title, edition).name);
+      }
+    }
   });
 
-  it('changes the byline and the available writers when the edition changes', async () => {
-    getAdminArticle.mockResolvedValueOnce(article());
+  it('keeps an eligible staff writer when switching between editions and editing the title', async () => {
+    getAdminArticle.mockResolvedValueOnce(
+      article({ category: 'Politics', author: 'Lucía Ferrer' }),
+    );
     renderEditor();
-    const author = await screen.findByDisplayValue('Sofia Marchetti — World, Politics');
-    const language = screen.getByDisplayValue('English');
-    expect(within(author).queryByText(/Marina Ledesma/)).toBeNull();
-    fireEvent.change(language, { target: { value: 'es' } });
-    expect(author).toHaveValue('Marina Ledesma');
-    expect(within(author).queryByText(/Sofia Marchetti/)).toBeNull();
-    expect(within(author).getAllByText(/Lucía Ferrer/)).toHaveLength(1);
-    fireEvent.change(language, { target: { value: 'fr' } });
-    expect(author).toHaveValue('Sofia Marchetti');
-    expect(within(author).queryByText(/Marina Ledesma/)).toBeNull();
+    const author = await screen.findByRole('combobox', { name: 'Author' });
+    fireEvent.change(screen.getByDisplayValue('English'), { target: { value: 'es' } });
+    fireEvent.change(screen.getByDisplayValue('Original headline'), {
+      target: { value: 'Updated' },
+    });
+    expect(author).toHaveValue('Lucía Ferrer');
   });
 
   it('opens an old Spanish draft with its public byline and saves the selected Spanish name', async () => {
@@ -258,23 +278,26 @@ describe('Editor workflow', () => {
       firstPublishedAt: null,
     });
     getAdminArticle.mockResolvedValueOnce(draft);
-    updateArticle.mockResolvedValueOnce({ ...draft, author: 'Inés Valcárcel' });
+    updateArticle.mockResolvedValueOnce({ ...draft, author: 'Santiago Arbeláez' });
     renderEditor();
-    const author = await screen.findByDisplayValue('Marina Ledesma — World, Politics');
-    fireEvent.change(author, { target: { value: 'Inés Valcárcel' } });
+    const author = await screen.findByDisplayValue('Marina Ledesma — World');
+    fireEvent.change(author, { target: { value: 'Santiago Arbeláez' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save Draft' }));
     await waitFor(() => expect(updateArticle).toHaveBeenCalledTimes(1));
     expect(updateArticle.mock.calls[0]?.[2]).toMatchObject({
       language: 'es',
-      author: 'Inés Valcárcel',
+      author: 'Santiago Arbeláez',
     });
   });
 
-  it('keeps an independent contributor outside either roster when switching editions', async () => {
+  it('keeps an independent contributor when switching editions and sections', async () => {
     getAdminArticle.mockResolvedValueOnce(article({ author: 'Guest contributor' }));
     renderEditor();
     const author = await screen.findByDisplayValue('Guest contributor');
     fireEvent.change(screen.getByDisplayValue('English'), { target: { value: 'es' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Category' }), {
+      target: { value: 'Tech' },
+    });
     expect(author).toHaveValue('Guest contributor');
   });
 

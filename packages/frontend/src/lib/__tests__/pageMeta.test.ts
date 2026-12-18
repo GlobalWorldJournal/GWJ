@@ -29,11 +29,12 @@ describe('page meta', () => {
     expect(searchMeta('es').title).toBe('Buscar — The Global World Journal');
     expect(tagMeta('Gaza', 'fr').title).toBe('Articles sur « Gaza » — The Global World Journal');
     expect(notFoundMeta('es').title).toBe('Página no encontrada — The Global World Journal');
-    const writer = findWriterBySlug('eleanor-vance');
-    expect(authorMeta(writer, 'es').title).toBe(
-      'Eleanor Vance, Corresponsal sénior de mercados — The Global World Journal',
+    expect(authorMeta(findWriterBySlug('ines-valcarcel'), 'es').title).toBe(
+      'Inés Valcárcel, Corresponsal sénior de mercados — The Global World Journal',
     );
-    expect(authorMeta(writer, 'fr').description).toContain('Marchés, Affaires');
+    expect(authorMeta(findWriterBySlug('eleanor-vance'), 'fr').description).toContain(
+      'sur Marchés.',
+    );
     expect(authorMeta(undefined, 'fr').title).toBe('The Global World Journal — Auteur');
   });
 

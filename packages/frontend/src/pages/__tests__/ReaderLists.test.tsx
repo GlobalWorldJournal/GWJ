@@ -110,9 +110,15 @@ describe('reader lists', () => {
     });
   });
 
-  it('follows a legacy Spanish profile without requesting the old byline', async () => {
+  it('reports an out-of-edition writer without requesting a replacement profile', () => {
+    renderAt('/es/author/eleanor-vance?ref=desk#bio');
+    expect(screen.getByText('Autor no encontrado.')).toBeInTheDocument();
+    expect(getArticles).not.toHaveBeenCalled();
+  });
+
+  it('links to other editions’ front pages for a Spanish-only writer', async () => {
     getArticles.mockResolvedValue(page([], 1, 1));
-    const view = renderAt('/es/author/eleanor-vance?ref=desk#bio');
+    const view = renderAt('/es/author/ines-valcarcel?ref=desk#bio');
     expect(await screen.findByRole('heading', { name: 'Inés Valcárcel' })).toBeInTheDocument();
     expect(getArticles).toHaveBeenCalledTimes(1);
     expect(getArticles.mock.calls[0]?.[0]).toMatchObject({
@@ -120,22 +126,33 @@ describe('reader lists', () => {
       language: 'es',
       sort: 'latest',
     });
-    expect(screen.getByText(/Inés Valcárcel cubre Mercados y Negocios/)).toBeInTheDocument();
+    expect(screen.getByText(/Inés Valcárcel cubre Mercados para/)).toBeInTheDocument();
     expect(screen.getByText('IV')).toHaveAttribute('aria-hidden', 'true');
     expect(view.container.querySelector('header img')).toBeNull();
+    expect(screen.getByRole('link', { name: 'English' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'Français' })).toHaveAttribute('href', '/fr');
+    for (const selector of ['rel="canonical"', 'hreflang="es"', 'hreflang="x-default"']) {
+      expect(document.head.querySelector(`link[${selector}]`)?.getAttribute('href')).toMatch(
+        /\/es\/author\/ines-valcarcel$/,
+      );
+    }
+    expect(document.head.querySelector('link[hreflang="en"], link[hreflang="fr"]')).toBeNull();
+  });
+
+  it('keeps a shared profile and query when switching editions', async () => {
+    getArticles.mockResolvedValue(page([], 1, 1));
+    renderAt('/es/author/lucia-ferrer?ref=desk#bio');
+    expect(await screen.findByRole('heading', { name: 'Lucía Ferrer' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'English' })).toHaveAttribute(
       'href',
-      '/author/eleanor-vance?ref=desk#bio',
+      '/author/lucia-ferrer?ref=desk#bio',
     );
     expect(screen.getByRole('link', { name: 'Français' })).toHaveAttribute(
       'href',
-      '/fr/author/eleanor-vance?ref=desk#bio',
+      '/fr/author/lucia-ferrer?ref=desk#bio',
     );
-    expect(document.head.querySelector('link[rel="canonical"]')?.getAttribute('href')).toMatch(
-      /\/es\/author\/ines-valcarcel$/,
-    );
-    expect(document.head.querySelector('link[hreflang="en"]')?.getAttribute('href')).toMatch(
-      /\/author\/eleanor-vance$/,
+    expect(document.head.querySelector('link[hreflang="fr"]')?.getAttribute('href')).toMatch(
+      /\/fr\/author\/lucia-ferrer$/,
     );
   });
 

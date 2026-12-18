@@ -13,7 +13,7 @@ import {
   type EditionText,
   type Seo,
   slugify,
-  authorForEdition,
+  authorForStory,
   wrongLanguageFields,
   stripCreditLines,
   stripPhotoCredit,
@@ -277,7 +277,7 @@ async function assertEditionFree(
 // out of historical revisions, delivery, and writer-specific outboxes.
 function readerArticle(row: ArticleRow): Article {
   const article = rowToArticle(row);
-  return { ...article, author: authorForEdition(row.author, row.language) };
+  return { ...article, author: authorForStory(row.author, row.category, row.language) };
 }
 
 /** An article with its other language editions attached (single-article responses). */
@@ -344,14 +344,19 @@ async function mutateArticle(
     if (!current) throw new NotFoundError('Article not found');
     const proposed = await apply(current, tx);
     const language = proposed.language ?? current.language;
+    const category = proposed.category ?? current.category;
     const firstPublication = proposed.status === 'published' && current.firstPublishedAt === null;
-    if (proposed.author !== undefined || language !== current.language || firstPublication) {
-      // The CMS sends back the visible byline on save. An unchanged
-      // pseudonym must not reassign an old Note or create a spurious revision.
-      const byline = authorForEdition(proposed.author ?? current.author, language);
-      const sameWriter = byline === authorForEdition(current.author, current.language);
-      proposed.author = sameWriter && !firstPublication ? current.author : byline;
-    }
+    const moved = language !== current.language || category !== current.category;
+    const candidate = proposed.author ?? current.author;
+    // The CMS can echo either the stored or visible name. Reassigning an
+    // old Note on a headline correction would change its federated identity.
+    const changedAuthor =
+      candidate !== current.author &&
+      candidate !== authorForStory(current.author, current.category, current.language);
+    proposed.author =
+      firstPublication || moved || changedAuthor
+        ? authorForStory(candidate, category, language, proposed.title ?? current.title)
+        : current.author;
     const changes: Partial<NewArticleRow> = {};
     for (const [key, value] of Object.entries(proposed) as [keyof NewArticleRow, unknown][]) {
       if (value === undefined) continue;
@@ -527,7 +532,7 @@ export const articleService: ArticleService = {
         kicker: input.kicker,
         category: input.category,
         language: input.language,
-        author: authorForEdition(input.author, input.language),
+        author: authorForStory(input.author, input.category, input.language, input.title),
         body: input.body,
         heroImage: input.heroImage ? await withImageMetadata(input.heroImage) : input.heroImage,
         status: input.status,

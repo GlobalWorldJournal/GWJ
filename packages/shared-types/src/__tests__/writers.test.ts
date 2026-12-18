@@ -61,7 +61,8 @@ import { CATEGORIES } from '../category';
 import {
   writersForEdition,
   authorForEdition,
-  authorNamesForEdition,
+  authorForStory,
+  storedAuthorsForStory,
   writersForCategory,
   pickWriter,
   findWriterBySlug,
@@ -89,16 +90,75 @@ describe('edition pen names', () => {
       const spanish = authorForEdition(name, 'es');
       expect(authorForEdition(spanish, 'en')).toBe(name);
       expect(authorForEdition(spanish, 'es')).toBe(spanish);
-      expect(authorNamesForEdition(name, 'es')).toEqual(authorNamesForEdition(spanish, 'es'));
       expect(findWriterBySlug(authorSlug(spanish))?.name).toBe(spanish);
       expect(writersForEdition('es').some((w) => w.name === spanish)).toBe(true);
     }
-    expect(authorNamesForEdition('Álvaro Cifuentes', 'es')).toEqual([
-      'Álvaro Cifuentes',
-      'Nathan Cole',
-    ]);
-    expect(authorNamesForEdition('Lucía Ferrer', 'es')).toEqual(['Lucía Ferrer']);
-    expect(authorNamesForEdition('María de la Fuente', 'es')).toEqual(['María de la Fuente']);
     expect(authorForEdition('Agencias', 'es')).toBe('Agencias');
+  });
+  it('partitions every historical byline by edition and section, including guest contributors', () => {
+    for (const language of ['en', 'fr', 'es'] as const) {
+      for (const beat of CATEGORIES) {
+        const eligible = writersForCategory(beat, language);
+        expect(eligible.length).toBeGreaterThan(1);
+        for (const { name, beats } of WRITERS) {
+          expect(beats).toHaveLength(1);
+          const visible = authorForStory(name, beat, language);
+          expect(eligible.some((w) => w.name === visible)).toBe(true);
+          expect(authorForStory(visible, beat, language, 'Retitled')).toBe(visible);
+          expect(storedAuthorsForStory(visible, beat, language)).toContain(name);
+          if (!eligible.some((w) => w.name === name))
+            expect(storedAuthorsForStory(name, beat, language)).toEqual([]);
+          else
+            expect(
+              storedAuthorsForStory(name, beat, language).every(
+                (stored) => authorForStory(stored, beat, language) === name,
+              ),
+            ).toBe(true);
+        }
+        expect(authorForStory('Autora invitada', beat, language)).toBe('Autora invitada');
+        expect(storedAuthorsForStory('Autora invitada', beat, language)).toEqual([
+          'Autora invitada',
+        ]);
+      }
+    }
+  });
+  it('recognises typed staff spellings on write without partial matches to a contributor', () => {
+    for (const writer of WRITERS) {
+      expect(
+        authorForStory(
+          ' ' + writer.name.normalize('NFD').toUpperCase() + ' ',
+          writer.beats[0],
+          writer.edition ?? 'en',
+          'Title',
+        ),
+      ).toBe(writer.name);
+    }
+    expect(authorForStory('Ji‑ho  Park', 'Markets', 'es', 'Title')).toBe('Biel Ferrando');
+    expect(authorForStory('Lucia Ferrer', 'Politics', 'es', 'Title')).toBe('Lucía Ferrer');
+    expect(authorForStory('jP Sutherland', 'Opinion', 'en', 'Title')).toBe('J. P. Sutherland');
+    expect(authorForStory('Clara Valdes', 'Politics', 'es', 'Title')).toBe(
+      pickWriter('Politics', 'Title', 'es').name,
+    );
+    expect(authorForStory('Clara Valdés Vidal', 'Politics', 'es', 'Title')).toBe(
+      'Clara Valdés Vidal',
+    );
+  });
+  it('keeps technology, international and politics reporters on separate desks', () => {
+    expect(writersForCategory('Politics', 'es').map((w) => w.name)).toEqual([
+      'Pablo Arrieta',
+      'Lucía Ferrer',
+      'Álvaro Cifuentes',
+    ]);
+    expect(writersForCategory('Tech', 'es').map((w) => w.name)).toEqual([
+      'Clara Valdés',
+      'Diego Montalbán',
+      'Nerea Salcedo',
+    ]);
+    expect(writersForCategory('World', 'es').map((w) => w.name)).toEqual([
+      'Marina Ledesma',
+      'Santiago Arbeláez',
+    ]);
+    expect(storedAuthorsForStory('Nathan Cole', 'Politics', 'es')).toEqual([]);
+    expect(storedAuthorsForStory('Álvaro Cifuentes', 'Politics', 'es')).toContain('Nathan Cole');
   });
 });

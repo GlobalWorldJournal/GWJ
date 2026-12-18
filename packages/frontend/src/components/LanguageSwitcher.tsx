@@ -10,7 +10,7 @@ import {
 import { useLang } from '../lib/i18n';
 import { localizePath, stripLocale } from '../lib/locale';
 import { getArticle } from '../lib/api';
-import { profilePathForEdition } from '../lib/authorProfiles';
+import { indexEditions } from '../lib/authorProfiles';
 
 const ARTICLE_PATH = /^\/article\/([^/]+)\/?$/;
 
@@ -18,8 +18,8 @@ const ARTICLE_PATH = /^\/article\/([^/]+)\/?$/;
  * Where switching to `next` should go. On an article: that story's edition in
  * `next` when one is published, otherwise `next`'s front page (an article is a
  * single-language document, so there is no "same page" in another edition).
- * Profiles follow the edition’s own byline. Other pages keep the same path.
- * Preserve the query and hash for every index page.
+ * Profiles stay on the same writer when available. Preserve the query and
+ * hash only when staying on the same page.
  */
 function switchTarget(
   next: Language,
@@ -29,7 +29,9 @@ function switchTarget(
 ): string {
   const editionRelative = stripLocale(pathname);
   if (!ARTICLE_PATH.test(editionRelative)) {
-    return localizePath(next, profilePathForEdition(editionRelative, next)) + suffix;
+    return indexEditions(editionRelative).includes(next)
+      ? localizePath(next, editionRelative) + suffix
+      : localizePath(next, '/');
   }
   const edition = article?.translations?.find(
     (t) => t.language === next && t.status === 'published',

@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
   DEFAULT_LANGUAGE,
-  SUPPORTED_LANGUAGES,
   localePrefix,
   type Language,
   type PublicArticle,
@@ -22,7 +21,7 @@ import {
 } from '../worker/seo';
 import { useLang } from './i18n';
 import { stripLocale } from './locale';
-import { profilePathForEdition } from './authorProfiles';
+import { indexEditions } from './authorProfiles';
 import { SITE_NAME, type PageMeta } from './pageMeta';
 
 const CANONICAL = 'link[rel="canonical"]';
@@ -82,8 +81,8 @@ function alternateLinks(
       }
     }
   } else {
-    for (const code of SUPPORTED_LANGUAGES) {
-      urls.set(code, editionUrl(site, code, profilePathForEdition(path, code)));
+    for (const code of indexEditions(path)) {
+      urls.set(code, editionUrl(site, code, path));
     }
   }
   urls.set('x-default', urls.get(DEFAULT_LANGUAGE) ?? url);

@@ -496,50 +496,42 @@ const WRITER_TITLES: Record<string, Record<Exclude<Language, 'en'>, string>> = {
     es: 'Corresponsal sénior de mercados',
     fr: 'Correspondant senior marchés',
   },
-  'Asia Markets & Tech Reporter': {
-    es: 'Reportero de mercados y tecnología en Asia',
-    fr: 'Reporter marchés et tech en Asie',
-  },
-  'Business Editor': { es: 'Editor de negocios', fr: 'Rédacteur en chef affaires' },
+  'Markets Reporter': { es: 'Reportero de mercados', fr: 'Journaliste marchés' },
+  'Business Editor': { es: 'Editor de negocios', fr: 'Responsable de la rubrique Entreprises' },
   'Global Business Correspondent': {
-    es: 'Corresponsal global de negocios',
-    fr: 'Correspondant affaires internationales',
+    es: 'Corresponsal de negocios internacionales',
+    fr: 'Correspondante en affaires internationales',
   },
-  'Technology Correspondent': { es: 'Corresponsal de tecnología', fr: 'Correspondant tech' },
-  'AI & Semiconductors Reporter': {
-    es: 'Reportero de IA y semiconductores',
-    fr: 'Reporter IA et semi-conducteurs',
+  'Technology Correspondent': {
+    es: 'Corresponsal de tecnología',
+    fr: 'Correspondant technologies',
   },
+  'Technology Reporter': { es: 'Reportero de tecnología', fr: 'Journaliste technologies' },
   'Foreign Correspondent': {
-    es: 'Corresponsal en el extranjero',
-    fr: 'Correspondant à l’étranger',
+    es: 'Corresponsal de Internacional',
+    fr: 'Correspondante à l’étranger',
   },
-  'Diplomatic Correspondent': { es: 'Corresponsal diplomático', fr: 'Correspondant diplomatique' },
-  'National Politics Reporter': {
-    es: 'Reportero de política nacional',
-    fr: 'Reporter politique nationale',
+  'International Affairs Reporter': {
+    es: 'Reportero de asuntos internacionales',
+    fr: 'Journaliste aux affaires internationales',
   },
-  'Legal & Policy Reporter': {
-    es: 'Periodista de justicia y políticas públicas',
-    fr: 'Reporter justice et politiques publiques',
+  'Politics Reporter': { es: 'Reportero de política', fr: 'Journaliste politique' },
+  'Political Affairs Reporter': {
+    es: 'Periodista de asuntos políticos',
+    fr: 'Journaliste aux affaires politiques',
   },
+  'Politics Correspondent': { es: 'Corresponsal de política', fr: 'Correspondant politique' },
   Columnist: { es: 'Columnista', fr: 'Chroniqueur' },
   'Editorial Board': { es: 'Consejo editorial', fr: 'Comité éditorial' },
-  'Culture Critic': { es: 'Crítico cultural', fr: 'Critique culturel' },
-  'Books & Film Reporter': { es: 'Reportero de libros y cine', fr: 'Reporter livres et cinéma' },
-  'Senior Writer at Large': { es: 'Redactor sénior', fr: 'Grand reporter' },
+  'Culture Critic': { es: 'Crítico cultural', fr: 'Critique culturelle' },
+  'Culture Reporter': { es: 'Reportera de cultura', fr: 'Journaliste culture' },
+  'Arts Correspondent': { es: 'Corresponsal de artes', fr: 'Correspondant arts' },
   'Global Technology Correspondent': {
-    es: 'Corresponsal global de tecnología',
-    fr: 'Correspondant tech international',
+    es: 'Corresponsal de tecnología global',
+    fr: 'Correspondant international des technologies',
   },
-  'Features Correspondent': { es: 'Corresponsal de reportajes', fr: 'Correspondant reportages' },
   'Economics Correspondent': { es: 'Corresponsal de economía', fr: 'Correspondant économique' },
 };
-
-export function writerBeats(beats: readonly Category[], lang: Language): string {
-  const sections = beats.map((beat) => categoryLabel(beat, lang));
-  return lang === 'es' ? new Intl.ListFormat('es').format(sections) : sections.join(', ');
-}
 
 /** A roster writer's job title in the edition's language (English is the roster's own). */
 export function writerTitle(englishTitle: string, lang: Language): string {

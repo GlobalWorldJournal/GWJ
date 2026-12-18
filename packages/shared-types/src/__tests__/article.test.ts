@@ -25,6 +25,11 @@ describe('slugify', () => {
 });
 
 describe('ArticleInputSchema', () => {
+  it('rejects whitespace-only bylines', () => {
+    const row = { title: 'News', author: '  ', category: 'Tech', body: 'Article text' };
+    expect(ArticleInputSchema.safeParse(row).success).toBe(false);
+    expect(ArticleInputSchema.parse({ ...row, author: '  Guest  ' }).author).toBe('Guest');
+  });
   it('rejects unknown category', () => {
     const r = ArticleInputSchema.safeParse({
       title: 'X',

@@ -65,6 +65,12 @@ describe('reader chrome that used to be English-only', () => {
     expect(screen.queryByRole('link', { name: 'Artificial Intelligence' })).toBeNull();
   });
 
+  it('preserves a guest credit without generating a link or portrait for a similar staff name', () => {
+    const view = renderIn('es', <Byline author="Ines Valcarcel" showPortrait />);
+    expect(screen.getByText('Por Ines Valcarcel')).toBeInTheDocument();
+    expect(view.container.querySelector('a, img, [aria-hidden]')).toBeNull();
+  });
+
   it('uses initials instead of requesting a missing portrait for Spanish pen names', () => {
     vi.stubEnv('VITE_CDN_BASE_URL', 'https://cdn.example.test');
     const view = renderIn('es', <Byline author="Inés Valcárcel" showPortrait />);
@@ -76,14 +82,14 @@ describe('reader chrome that used to be English-only', () => {
     expect(view.container.querySelector('img')).toBeNull();
   });
 
-  it('keeps the existing portrait and job title for a shared writer', () => {
+  it('keeps the shared portrait and displays the localized role', () => {
     vi.stubEnv('VITE_CDN_BASE_URL', 'https://cdn.example.test');
     const view = renderIn('es', <Byline author="Lucía Ferrer" showPortrait />);
     expect(view.container.querySelector('img')).toHaveAttribute(
       'src',
       'https://cdn.example.test/writers/luciaferrer.png',
     );
-    expect(screen.getByText(/Periodista de justicia y políticas públicas/)).toBeInTheDocument();
+    expect(screen.getByText(/Periodista de asuntos políticos/)).toBeInTheDocument();
   });
 
   it('a byline gives the writer’s job title in the edition language', () => {

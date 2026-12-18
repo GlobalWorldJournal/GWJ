@@ -10,6 +10,7 @@ import {
   type Language,
   type PublicArticle,
 } from '@gwj/shared-types';
+import { bylineWriter } from '../lib/authorProfiles';
 import { categoryLabel } from '../lib/dictionary';
 import { articleDescription, SITE_NAME } from '../lib/pageMeta';
 
@@ -182,6 +183,7 @@ export function websiteJsonLd(siteUrl: string): JsonLd {
 
 export function newsArticleJsonLd(article: PublicArticle, url: string, siteUrl: string): JsonLd {
   const lang = article.language;
+  const writer = bylineWriter(article.author, lang);
   const jsonLd: JsonLd = {
     '@context': 'https://schema.org',
     '@type': 'NewsArticle',
@@ -194,7 +196,7 @@ export function newsArticleJsonLd(article: PublicArticle, url: string, siteUrl: 
     author: {
       '@type': 'Person',
       name: article.author,
-      url: editionUrl(siteUrl, lang, `/author/${authorSlug(article.author)}`),
+      ...(writer ? { url: editionUrl(siteUrl, lang, `/author/${authorSlug(writer.name)}`) } : {}),
     },
     publisher: {
       '@type': 'NewsMediaOrganization',

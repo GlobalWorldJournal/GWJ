@@ -125,6 +125,7 @@ export const ArticleInputSchema = z.object({
   ),
   author: z
     .string()
+    .trim()
     .min(1)
     .describe("The staff writer's byline name — see list_writers for the roster."),
   body: z

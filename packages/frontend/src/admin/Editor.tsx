@@ -6,8 +6,9 @@ import {
   SUPPORTED_LANGUAGES,
   LANGUAGE_NAMES,
   DEFAULT_LANGUAGE,
-  writersForEdition,
-  authorForEdition,
+  writersForCategory,
+  authorForStory,
+  findWriterByName,
   isLanguage,
   isFeaturedWithPhoto,
   type Article,
@@ -95,7 +96,7 @@ function formFromArticle(article: Article): EditorForm {
     kicker: article.kicker ?? '',
     category: article.category,
     language: article.language,
-    author: authorForEdition(article.author, article.language),
+    author: authorForStory(article.author, article.category, article.language),
     tags: article.tags.join(', '),
     featured: article.featured,
     heroImage: article.heroImage ?? null,
@@ -222,7 +223,7 @@ function EditorForm({ initial, article }: EditorFormProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [form, setForm] = useState<EditorForm>(initial);
-  const writers = writersForEdition(form.language);
+  const writers = writersForCategory(form.category, form.language);
   // The form as last loaded or saved: anything else is unsaved work.
   const [baseline, setBaseline] = useState<EditorForm>(initial);
   const dirty = JSON.stringify(form) !== JSON.stringify(baseline);
@@ -415,12 +416,12 @@ function EditorForm({ initial, article }: EditorFormProps) {
             >
               <option value="">Choose a writer…</option>
               {/* A byline from before the roster still shows (and can be kept). */}
-              {form.author && !writers.some((w) => w.name === form.author) ? (
+              {form.author && !findWriterByName(form.author) ? (
                 <option value={form.author}>{form.author}</option>
               ) : null}
               {writers.map((writer) => (
                 <option key={writer.name} value={writer.name}>
-                  {writer.name} — {writer.beats.join(', ')}
+                  {writer.name} — {writer.beats[0]}
                 </option>
               ))}
             </select>
@@ -428,7 +429,14 @@ function EditorForm({ initial, article }: EditorFormProps) {
           <Field label="Category">
             <select
               value={form.category}
-              onChange={(event) => update('category', event.target.value as Category)}
+              onChange={(event) => {
+                const category = event.target.value as Category;
+                setForm((current) => ({
+                  ...current,
+                  category,
+                  author: authorForStory(current.author, category, current.language, current.title),
+                }));
+              }}
               className="border border-ink bg-paper px-3 py-2 font-body text-ink outline-none focus:border-accent"
             >
               {CATEGORIES.map((category) => (
@@ -447,7 +455,7 @@ function EditorForm({ initial, article }: EditorFormProps) {
                 setForm((current) => ({
                   ...current,
                   language,
-                  author: authorForEdition(current.author, language),
+                  author: authorForStory(current.author, current.category, language, current.title),
                 }));
               }}
               className="border border-ink bg-paper px-3 py-2 font-body text-ink outline-none focus:border-accent"

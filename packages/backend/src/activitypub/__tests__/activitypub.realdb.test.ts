@@ -377,7 +377,7 @@ describe('ActivityPub Outbox — filtered by language / author', () => {
 
   it('writer outbox filters by author and attributes the Note to the writer', async () => {
     await seedPublished({ title: 'By Eleanor', author: WRITER_NAME });
-    await seedPublished({ title: 'By Someone Else', author: 'Marcus Lin' });
+    await seedPublished({ title: 'By Someone Else', author: 'Marcus Lin', category: 'Tech' });
 
     const head = await request(app)
       .get(`/users/${WRITER_USERNAME}/outbox`)

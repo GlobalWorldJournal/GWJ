@@ -48,8 +48,15 @@ afterAll(async () => {
 describe('edition bylines', () => {
   const author = 'Eleanor Vance';
   const byline = 'Inés Valcárcel';
-  const published = (title: string, language: ArticleInput['language'], name = author) =>
-    articleService.create(baseInput({ title, language, author: name, status: 'published' }));
+  const published = (
+    title: string,
+    language: ArticleInput['language'],
+    name = author,
+    category: ArticleInput['category'] = 'Markets',
+  ) =>
+    articleService.create(
+      baseInput({ title, category, language, author: name, status: 'published' }),
+    );
 
   it('joins historical and new Spanish bylines before counting, searching or paging public results', async () => {
     const archived = await published('Bolsas europeas', 'es');
@@ -57,17 +64,30 @@ describe('edition bylines', () => {
     await getDb().update(articles).set({ author }).where(eq(articles.id, archived.id));
     const current = await published('Bolsas asiáticas', 'es');
     expect(current.author).toBe(byline);
-    await articleService.create(baseInput({ title: 'Bolsas del jueves', language: 'es', author }));
+    await articleService.create(
+      baseInput({ title: 'Bolsas del jueves', category: 'Markets', language: 'es', author }),
+    );
     const en = await published('Markets', 'en');
     const fr = await published('Marchés', 'fr');
     const outside = await published('Bolsas americanas', 'es', 'Firma invitada');
     expect(outside.author).toBe('Firma invitada');
-    for (const name of [author, byline]) {
+    const guest = await articleService.list(baseQuery({ author: outside.author }));
+    expect(guest.data.map((a) => a.id)).toEqual([outside.id]);
+    // A name from another edition cannot be used to find the local profile.
+    for (const query of [
+      baseQuery({ author, language: 'es' }),
+      baseQuery({ author: byline, language: 'en' }),
+      baseQuery({ author: byline, language: 'fr' }),
+    ]) {
+      expect((await articleService.list(query)).pagination.total).toBe(0);
+      expect((await articleService.search('bolsas', query)).pagination.total).toBe(0);
+    }
+    for (const category of ['Markets', undefined] as const) {
       const first = await articleService.list(
-        baseQuery({ author: name, language: 'es', limit: 1 }),
+        baseQuery({ category, author: byline, language: 'es', limit: 1 }),
       );
       const second = await articleService.list(
-        baseQuery({ author: name, language: 'es', limit: 1, page: 2 }),
+        baseQuery({ category, author: byline, language: 'es', limit: 1, page: 2 }),
       );
       expect(first.pagination).toMatchObject({ total: 2, totalPages: 2 });
       const all = [...first.data, ...second.data];
@@ -75,7 +95,7 @@ describe('edition bylines', () => {
       expect(all.map((a) => a.id).sort()).toEqual([archived.id, current.id].sort());
       const found = await articleService.search(
         'bolsas',
-        baseQuery({ author: name, language: 'es' }),
+        baseQuery({ category, author: byline, language: 'es' }),
       );
       expect(found.pagination.total).toBe(2);
       expect(found.data.map((a) => a.author)).toEqual([byline, byline]);
@@ -91,6 +111,56 @@ describe('edition bylines', () => {
     expect(popular.map((a) => a.author)).toEqual([byline]);
     expect((await articleService.getById(archived.id)).author).toBe(author);
     expect((await articleService.getBySlug(outside.slug)).author).toBe(outside.author);
+  });
+
+  it('routes old articles to the correct desk before counting, even without an edition filter', async () => {
+    const old = await published('Bolsas al cierre', 'es');
+    const stored = 'Marcus Lin';
+    await getDb().update(articles).set({ author: stored }).where(eq(articles.id, old.id));
+    const tech = await published('Bolsas de empleo digital', 'es', stored, 'Tech');
+    const current = await published('Bolsas al alza', 'es');
+    expect((await articleService.getBySlug(old.slug)).author).toBe(byline);
+    for (const query of [
+      baseQuery({ author: byline }),
+      baseQuery({ author: byline, language: 'es' }),
+      baseQuery({ author: byline, category: 'Markets' }),
+    ]) {
+      const results = await articleService.list(query);
+      expect(results.pagination.total).toBe(2);
+      expect(results.data.map((a) => a.id).sort()).toEqual([old.id, current.id].sort());
+      const search = await articleService.search('bolsas', { ...query, limit: 1, page: 3 });
+      expect(search.data).toHaveLength(0);
+      expect(search.pagination.total).toBe(2);
+    }
+    const wrongDesk = await articleService.list(baseQuery({ author: byline, category: 'Tech' }));
+    expect(wrongDesk.pagination.total).toBe(0);
+    const profile = await articleService.list(baseQuery({ author: tech.author }));
+    expect(profile.data.map((a) => a.id)).toEqual([tech.id]);
+    const corrected = await articleService.update(old.id, {
+      author: stored,
+      title: 'La bolsa sube',
+    });
+    expect(corrected.author).toBe(stored);
+    expect((await articleService.update(old.id, { author: byline })).author).toBe(stored);
+    expect((await articleService.getBySlug(old.slug)).author).toBe(byline);
+    expect(await articleService.listRevisions(old.id)).toHaveLength(1);
+  });
+
+  it('uses the new headline when assigning staff on create, reassignment, section moves and first publication', async () => {
+    const title = 'La bolsa sube';
+    const created = await published(title, 'es', author, 'Tech');
+    expect(created.author).toBe('Clara Valdés');
+    const moved = await published('Bolsas al cierre', 'es');
+    const reassigned = await articleService.update(moved.id, { title, category: 'Tech' });
+    expect(reassigned.author).toBe(created.author);
+    const guest = await published(title, 'es', 'Firma invitada', 'Tech');
+    expect((await articleService.update(guest.id, { author })).author).toBe(created.author);
+    const draft = await articleService.create(
+      baseInput({ title, language: 'es', category: 'Tech' }),
+    );
+    await getDb().update(articles).set({ author }).where(eq(articles.id, draft.id));
+    expect((await articleService.publish(draft.id)).author).toBe(created.author);
+    expect((await articleService.update(draft.id, { language: 'en' })).author).toBe('Marcus Lin');
   });
 
   it('retains the original stored actor on a round trip through the editor and an article correction', async () => {
@@ -111,13 +181,17 @@ describe('edition bylines', () => {
   });
 
   it('uses the edition identity on first publication, including existing drafts', async () => {
-    const draft = await articleService.create(baseInput({ language: 'es', author }));
+    const draft = await articleService.create(
+      baseInput({ language: 'es', category: 'Markets', author }),
+    );
     await getDb().update(articles).set({ author }).where(eq(articles.id, draft.id));
     expect((await articleService.publish(draft.id)).author).toBe(byline);
-    const moved = await articleService.create(baseInput({ language: 'en', author }));
+    const moved = await articleService.create(
+      baseInput({ language: 'en', category: 'Markets', author }),
+    );
     expect((await articleService.update(moved.id, { language: 'es' })).author).toBe(byline);
     expect((await articleService.update(moved.id, { language: 'fr' })).author).toBe(author);
-    const shared = await published('Mercados locales', 'es', 'Lucía Ferrer');
+    const shared = await published('Elecciones', 'es', 'Lucía Ferrer', 'Politics');
     expect(shared.author).toBe('Lucía Ferrer');
   });
 });

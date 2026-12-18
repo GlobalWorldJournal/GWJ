@@ -345,6 +345,18 @@ describe('worker locale parsing', () => {
     expect(html).toContain('"slug":"hola-mundo"');
   });
 
+  it.each([
+    ['Inés Valcárcel', '/es/author/ines-valcarcel'],
+    ['Ines Valcarcel', null],
+    ['Guest contributor', null],
+  ])('links only exact staff names in the article JSON-LD for %s', async (author, path) => {
+    const article = apiArticle({ slug: 'mercados', language: 'es', category: 'Markets', author });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(article))));
+    const html = await (await get('/es/article/mercados')).text();
+    const person = { '@type': 'Person', name: author, url: path ? SITE + path : undefined };
+    expect(html).toContain(`"author":${JSON.stringify(person)}`);
+  });
+
   it('preloads the hero rendition the page paints (same srcset and sizes)', async () => {
     const article = apiArticle({
       slug: 'pictured',
@@ -615,32 +627,36 @@ describe('worker locale parsing', () => {
     );
   });
 
-  it('redirects old author links once and preserves the query string', async () => {
-    for (const [incoming, path] of [
-      ['/es/author/eleanor-vance', '/es/author/ines-valcarcel'],
-      ['/author/ines-valcarcel', '/author/eleanor-vance'],
-      ['/fr/author/ines-valcarcel', '/fr/author/eleanor-vance'],
-    ] as const) {
-      const response = await get(incoming + '?ref=newsletter');
-      expect(response.status).toBe(301);
-      expect(response.headers.get('location')).toBe(SITE + path + '?ref=newsletter');
-      expect((await get(path)).status).toBe(200);
-    }
-    expect((await get('/es/author/lucia-ferrer')).status).toBe(200);
-  });
+  it.each(['/es/author/eleanor-vance', '/author/ines-valcarcel', '/fr/author/ines-valcarcel'])(
+    'returns 404 without a redirect for a writer outside the edition at %s',
+    async (path) => {
+      const response = await get(path + '?ref=newsletter');
+      expect(response.status).toBe(404);
+      expect(response.headers.has('location')).toBe(false);
+      expect(await response.text()).toContain('name="robots" content="noindex"');
+    },
+  );
 
-  it('keeps canonical and alternate profile URLs aligned in both directions', async () => {
-    const es = '/es/author/ines-valcarcel';
-    const en = '/author/eleanor-vance';
-    const fr = '/fr/author/eleanor-vance';
-    for (const path of [en, es, fr]) {
-      const html = await (await get(path)).text();
-      expect(html).toContain('<link rel="canonical" href="' + SITE + path + '"');
-      for (const [language, target] of Object.entries({ en, es, fr, 'x-default': en })) {
-        expect(html).toContain('hreflang="' + language + '" href="' + SITE + target + '"');
+  it('publishes canonical and alternate links only for the same writer', async () => {
+    for (const [slug, languages] of [
+      ['ines-valcarcel', ['es']],
+      ['eleanor-vance', ['en', 'fr']],
+      ['lucia-ferrer', ['en', 'es', 'fr']],
+    ] as const) {
+      const path = '/author/' + slug;
+      for (const language of languages) {
+        const url = localePrefix(language) + path;
+        const response = await get(url);
+        expect(response.status).toBe(200);
+        const html = await response.text();
+        expect(html).toContain(`<link rel="canonical" href="${SITE}${url}"`);
+        for (const other of languages) {
+          expect(html).toContain(`hreflang="${other}" href="${SITE}${localePrefix(other)}${path}"`);
+        }
+        const fallback = localePrefix(languages[0]) + path;
+        expect(html).toContain(`hreflang="x-default" href="${SITE}${fallback}"`);
+        expect(html.match(/hreflang=/g)).toHaveLength(languages.length + 1);
       }
-      if (path === es)
-        expect(html).toContain('<title>Inés Valcárcel, Corresponsal sénior de mercados');
     }
   });
 

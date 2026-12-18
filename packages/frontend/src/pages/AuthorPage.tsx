@@ -1,12 +1,11 @@
-import { Navigate, useLocation, useParams } from 'react-router-dom';
-import { authorSlug, type Writer } from '@gwj/shared-types';
+import { useParams } from 'react-router-dom';
+import type { Writer } from '@gwj/shared-types';
 import { getArticles } from '../lib/api';
 import { useLang } from '../lib/i18n';
-import { writerBeats, writerTitle } from '../lib/dictionary';
+import { categoryLabel, writerTitle } from '../lib/dictionary';
 import { authorMeta, notFoundMeta } from '../lib/pageMeta';
 import { usePageMeta } from '../lib/usePageMeta';
 import { profileWriter } from '../lib/authorProfiles';
-import { localizePath } from '../lib/locale';
 import { WriterPortrait } from '../components/WriterPortrait';
 import { LIST_PAGE_SIZE, usePagedArticles } from '../lib/usePagedArticles';
 import { StoryList } from '../components/StoryList';
@@ -18,20 +17,10 @@ import { ListSkeleton } from '../components/Skeletons';
 export function AuthorPage() {
   const { slug = '' } = useParams();
   const { lang, t } = useLang();
-  const { search, hash } = useLocation();
   const writer = profileWriter(slug, lang);
   usePageMeta(writer ? authorMeta(writer, lang) : notFoundMeta(lang));
   if (!writer) {
     return <StatusMessage title={t('authorNotFound')} detail={t('authorNotFoundDetail')} />;
-  }
-  const canonical = authorSlug(writer.name);
-  if (canonical !== slug.toLowerCase()) {
-    return (
-      <Navigate
-        replace
-        to={{ pathname: localizePath(lang, '/author/' + canonical), search, hash }}
-      />
-    );
   }
   return <AuthorView writer={writer} />;
 }
@@ -58,7 +47,7 @@ function AuthorView({ writer }: { writer: Writer }) {
         <p className="mt-3 font-body text-[0.95rem] leading-relaxed text-ink-soft">
           {t('authorCovers', {
             x: writer.name,
-            y: writerBeats(writer.beats, lang),
+            y: categoryLabel(writer.beats[0], lang),
           })}
         </p>
       </header>

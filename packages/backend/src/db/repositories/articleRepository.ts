@@ -1,8 +1,8 @@
-import { and, count, desc, eq, gt, inArray, lte, ne, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, gt, inArray, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import {
   SUPPORTED_LANGUAGES,
-  authorForEdition,
-  authorNamesForEdition,
+  findWriterByName,
+  storedAuthorsForStory,
   type Article,
   type HeroImage,
   type Language,
@@ -172,7 +172,7 @@ export interface ArticleFilter {
   featuredOnly?: boolean;
   /** Exact stored author, including for federated writer outboxes. */
   author?: string;
-  /** Public profile filters include historical aliases in the requested edition. */
+  /** Public profile filters match the visible byline in each section and edition. */
   byline?: string;
   /** Articles carrying this exact tag. */
   tag?: string;
@@ -241,21 +241,33 @@ export async function listArticles(
   return { rows, total };
 }
 
-// Apply aliases before both pagination and counting. With no edition
-// selected, a lookup is by visible name across all editions. A historical
-// profile link in a specific edition can use either spelling of its byline.
-function matchesByline(name: string, language?: Language) {
-  if (language) return inArray(articles.author, authorNamesForEdition(name, language));
-  const names = authorNamesForEdition(name, 'es');
-  if (names.length === 1) return eq(articles.author, name);
-  return authorForEdition(name, 'es') === name
-    ? and(eq(articles.language, 'es'), inArray(articles.author, names))
-    : and(ne(articles.language, 'es'), eq(articles.author, name));
+// Invert the reader byline before counting or paging, including old rows
+// assigned outside a writer's current beat. A name from a different edition
+// must never open the local writer's profile.
+function matchesByline(name: string, category?: Article['category'], language?: Language) {
+  const writer = findWriterByName(name);
+  if (!writer) return eq(articles.author, name);
+  const beats = category ? [category] : writer.beats;
+  const editions = language ? [language] : SUPPORTED_LANGUAGES;
+  const matches: SQL[] = [];
+  for (const beat of beats) {
+    for (const edition of editions) {
+      const names = storedAuthorsForStory(name, beat, edition);
+      if (!names.length) continue;
+      const match = and(
+        category ? undefined : eq(articles.category, beat),
+        language ? undefined : eq(articles.language, edition),
+        inArray(articles.author, names),
+      );
+      if (match) matches.push(match);
+    }
+  }
+  return or(...matches);
 }
 
 /**
  * A listing's WHERE and its complete ORDER BY (ending on the `id` tie-break),
- * or null when the search can match nothing. Shared by {@link listArticles} and
+ * or null when the filters can match nothing. Shared by {@link listArticles} and
  * the test that holds its results equal to the plain two-query form.
  */
 export function listingQuery(
@@ -268,8 +280,9 @@ export function listingQuery(
   if (filter.featuredOnly) conditions.push(gt(articles.featured, 0));
   if (filter.author !== undefined) conditions.push(eq(articles.author, filter.author));
   if (filter.byline !== undefined) {
-    const byline = matchesByline(filter.byline, filter.language);
-    if (byline) conditions.push(byline);
+    const byline = matchesByline(filter.byline, filter.category, filter.language);
+    if (!byline) return null;
+    conditions.push(byline);
   }
   if (filter.tag !== undefined)
     conditions.push(sql`${articles.tags} @> array[${filter.tag}]::text[]`);

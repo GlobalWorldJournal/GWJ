@@ -1,22 +1,25 @@
 import {
-  authorForEdition,
   authorSlug,
-  findWriterByName,
-  findWriterBySlug,
   type Language,
+  SUPPORTED_LANGUAGES,
+  writersForEdition,
 } from '@gwj/shared-types';
 
-/** Old profile links and links from other editions resolve to the public
- * byline used in this edition. An unknown slug remains a genuine 404. */
+/** Profile URLs belong to a specific writer, even across editions. */
 export function profileWriter(slug: string, lang: Language) {
-  const writer = findWriterBySlug(slug.toLowerCase());
-  if (!writer) return;
-  return findWriterByName(authorForEdition(writer.name, lang));
+  const key = slug.toLowerCase();
+  return writersForEdition(lang).find((writer) => authorSlug(writer.name) === key);
 }
 
-/** Edition-relative paths for the language picker and both sets of alternates. */
-export function profilePathForEdition(path: string, lang: Language): string {
+/** Only a staff byline with an exact name match has a public profile. */
+export function bylineWriter(name: string, lang: Language) {
+  return writersForEdition(lang).find((writer) => writer.name === name);
+}
+
+/** Shared by the language picker and both sets of index alternates. */
+export function indexEditions(path: string): readonly Language[] {
   const slug = /^\/author\/([^/]+)\/?$/i.exec(path)?.[1];
-  const writer = slug && profileWriter(slug, lang);
-  return writer ? '/author/' + authorSlug(writer.name) : path;
+  return slug
+    ? SUPPORTED_LANGUAGES.filter((lang) => profileWriter(slug, lang))
+    : SUPPORTED_LANGUAGES;
 }

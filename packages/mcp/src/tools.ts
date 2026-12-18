@@ -9,7 +9,9 @@ import {
   LANGUAGE_NAMES,
   SUPPORTED_LANGUAGES,
   writersForEdition,
-  authorForEdition,
+  writersForCategory,
+  CategorySchema,
+  authorForStory,
   LanguageSchema,
   authorSlug,
   pickWriter,
@@ -90,9 +92,10 @@ const CreateArticleShape = {
   ...ArticleInputSchema.omit({ status: true }).shape,
   author: z
     .string()
+    .trim()
     .min(1)
     .optional()
-    .describe('Byline; auto-assigned from the writer roster by edition and category when omitted'),
+    .describe('Optional byline. Staff writers must cover the selected section in this edition.'),
   draft: z
     .boolean()
     .optional()
@@ -149,13 +152,13 @@ export function registerTools(server: McpServer, client: GwjClient): McpServer {
     'create_article',
     {
       description:
-        'Create and PUBLISH a new article immediately (pass draft:true to hold it back, or scheduledAt to publish it automatically at that time). Cover one coherent story. Check for duplicates, verify and attribute sources, and confirm image permissions before publishing. Localize the headline, deck, alt text and SEO fields for the edition. When author is omitted, a roster byline is assigned by edition and category. Returns the article.',
+        'Create and PUBLISH a new article immediately (pass draft:true to hold it back, or scheduledAt to publish it automatically at that time). Cover one coherent story. Check for duplicates, verify and attribute sources, and confirm image permissions before publishing. Localize the headline, deck, alt text and SEO fields for the edition. The edition and category determine the eligible staff. Omitted or off-section staff bylines are assigned automatically. Guest authors keep their own names. Returns the article.',
       inputSchema: CreateArticleShape,
     },
     (args) => {
       const { draft, ...rest } = args;
       const author = rest.author
-        ? authorForEdition(rest.author, rest.language ?? 'en')
+        ? authorForStory(rest.author, rest.category, rest.language ?? 'en', rest.title)
         : pickWriter(rest.category, rest.title, rest.language).name;
       // One request creates the article directly in its final state: a failure
       // can never leave an orphan draft that a retry would then duplicate.
@@ -320,13 +323,19 @@ export function registerTools(server: McpServer, client: GwjClient): McpServer {
     'list_writers',
     {
       description:
-        "List The Global World Journal's byline roster for one edition. Defaults to English. Each writer covers one or more sections (`beats`). When writing a story, choose a writer whose beats include the story's category and pass that name as the article's `author`. Returns name, beats, title and authorSlug (the /author/<slug> profile page).",
-      inputSchema: { language: LanguageSchema.optional().describe('Edition of the article') },
+        "List The Global World Journal's byline roster for one edition. Defaults to English. Each staff writer covers a single section (`beats`). Omit author for automatic assignment, or select a writer from the matching section. Returns name, beats, title and authorSlug (the /author/<slug> profile page).",
+      inputSchema: {
+        language: LanguageSchema.optional().describe('Edition of the article'),
+        category: CategorySchema.optional().describe('Only writers from this section'),
+      },
     },
-    ({ language }) =>
+    ({ language, category }) =>
       guard(async () =>
         jsonResult(
-          writersForEdition(language ?? 'en').map((w) => ({
+          (category
+            ? writersForCategory(category, language)
+            : writersForEdition(language ?? 'en')
+          ).map((w) => ({
             name: w.name,
             beats: w.beats,
             title: w.title,

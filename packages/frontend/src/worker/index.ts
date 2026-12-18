@@ -26,7 +26,7 @@ import {
   type PublicArticle,
 } from '@gwj/shared-types';
 import { categoryLabel, translate } from '../lib/dictionary';
-import { profilePathForEdition, profileWriter } from '../lib/authorProfiles';
+import { indexEditions, profileWriter } from '../lib/authorProfiles';
 import { articlesForEdition } from '../lib/readerEdition';
 import { articleDataScript } from '../lib/serverData';
 import { API_CACHE_TTL_SECONDS, fetchJson, type ApiResult } from './edgeCache';
@@ -99,19 +99,15 @@ function splitLang(pathname: string): { lang: Language; rest: string } {
   return { lang: DEFAULT_LANGUAGE, rest: pathname };
 }
 
-/**
- * hreflang alternates for an INDEX page (home, category, author, search). These
- * pages are genuine per-edition translations of the same surface, so we declare
- * every edition's URL plus x-default (the English/bare URL). `relPath` is the
- * edition-relative path (e.g. '/', '/world', '/author/jane', '/search').
- */
-function indexHreflangLinks(siteUrl: string, relPath: string): string {
-  const alternate = (lang: Language) =>
-    escapeHtml(editionUrl(siteUrl, lang, profilePathForEdition(relPath, lang)));
-  const links = SUPPORTED_LANGUAGES.map(
+/** Only offer a writer’s profile in editions that publish under that name. */
+function indexHreflangLinks(siteUrl: string, relPath: string, current: Language): string {
+  const editions = indexEditions(relPath);
+  const fallback = editions.includes(DEFAULT_LANGUAGE) ? DEFAULT_LANGUAGE : current;
+  const alternate = (lang: Language) => escapeHtml(editionUrl(siteUrl, lang, relPath));
+  const links = editions.map(
     (lang) => `<link rel="alternate" hreflang="${lang}" href="${alternate(lang)}" />`,
   );
-  links.push(`<link rel="alternate" hreflang="x-default" href="${alternate(DEFAULT_LANGUAGE)}" />`);
+  links.push(`<link rel="alternate" hreflang="x-default" href="${alternate(fallback)}" />`);
   return links.join('\n    ');
 }
 
@@ -374,7 +370,7 @@ async function renderIndexPage(
     ...meta,
     image: UNINDEXED_STATIC_PATHS.has(relPath) ? undefined : shareImage(config.siteUrl),
     type: 'website',
-    hreflang: indexHreflangLinks(config.siteUrl, relPath),
+    hreflang: indexHreflangLinks(config.siteUrl, relPath, meta.lang),
   });
   return withHtmlBody(shell, injectHead(html, metaTags, meta.lang));
 }
@@ -470,12 +466,6 @@ function handleCategory(
 function handleAuthor(env: Env, request: Request, config: Config, slug: string, lang: Language) {
   const writer = profileWriter(slug, lang);
   if (!writer) return readerError(env, request, config, lang, 404);
-  const canonical = authorSlug(writer.name);
-  if (canonical !== slug) {
-    return redirect(
-      editionUrl(config.siteUrl, lang, '/author/' + canonical) + new URL(request.url).search,
-    );
-  }
   return renderIndexPage(
     env,
     request,
