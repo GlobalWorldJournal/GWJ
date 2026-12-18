@@ -39,6 +39,8 @@ import { adCampaignService } from '../services/adCampaignService';
 import { renderArticleCard } from '../services/articleCardService';
 import { articleService } from '../services/articleService';
 import { takedownService } from '../services/takedownService';
+import { primaryProfileStatus } from '../channels/metaIdentity';
+import type { PublishChannel } from '../channels/types';
 import { beginAuthorization } from '../channels/mentionOauthService';
 import type { Env } from '../env';
 import { createMediaService } from '../services/mediaService';
@@ -121,6 +123,7 @@ export function createAdminRouter(
   env: Env,
   jwtSecret: string,
   uploadService: UploadService,
+  channels: readonly PublishChannel[],
   remoteImage: RemoteImageOptions = {},
 ): Router {
   const router = Router();
@@ -136,6 +139,10 @@ export function createAdminRouter(
     next();
   });
   router.use(requireAuth(jwtSecret));
+
+  router.get('/social/status', requireAdmin(), async (_req: Request, res: Response) => {
+    res.json(await primaryProfileStatus(channels));
+  });
 
   router.get(
     '/articles',

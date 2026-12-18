@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import sharp from 'sharp';
 import { MAX_IMAGE_BYTES } from '@gwj/shared-types/image-validation';
 import { tooSmallPngBuffer, validGifBuffer, validPngBuffer } from '../../__tests__/imageFixtures';
-import { renderArticleCard } from '../articleCardService';
+import { publicCardUrl, renderArticleCard } from '../articleCardService';
 
 const cdn = 'https://cdn.example.test/content';
 const hero = `${cdn}/articles/hero.png`;
@@ -15,6 +15,27 @@ const resolveDns = async () => [{ address: '93.184.216.34', family: 4 }];
 function image(body: Uint8Array, headers: Record<string, string> = {}) {
   return new Response(body, { headers: { 'content-type': 'image/png', ...headers } });
 }
+
+describe('publicCardUrl', () => {
+  it('only accepts public JPEGs in the CloudFront-readable article card folder', () => {
+    const card = `${cdn}/articles/social-cards/lead.jpg`;
+    expect(publicCardUrl(card, `${cdn}/`)).toBe(card);
+    for (const url of [
+      `${cdn}/social-cards/lead.jpg`,
+      `${cdn}/articles/lead.jpg`,
+      `${cdn}/articles/social-cards/lead.webp`,
+      `${cdn}/articles/social-cards/sub/lead.jpg`,
+      `${cdn}/articles/social-cards/../lead.jpg`,
+      card.replace('https:', 'http:'),
+      card.replace('cdn.example.test', 'other.example.test'),
+      card.replace('https://', 'https://user@'),
+      `${card}?token=test`,
+      `${card}#fragment`,
+    ]) {
+      expect(() => publicCardUrl(url, cdn)).toThrow('Invalid public card URL');
+    }
+  });
+});
 
 describe('renderArticleCard', () => {
   it('reads one optimized WebP hero with a timeout and returns a portrait JPEG', async () => {
@@ -63,6 +84,7 @@ describe('renderArticleCard', () => {
         `${cdn}/ads/ad.png`,
         `${cdn}/articles/../ads/ad.png`,
         `${cdn}/articles/nested%2Fhero.png`,
+        `${cdn}/articles/social-cards/lead.jpg`,
       ].map(article),
     ]) {
       await expect(renderArticleCard(input, cdn, options)).rejects.toMatchObject({ status: 422 });

@@ -12,15 +12,71 @@ import {
 import {
   beginMentionAuthorization,
   getAdminArticles,
+  getSocialStatus,
   publishArticle,
   unpublishArticle,
   deleteArticle,
   type AdminArticlesQuery,
+  type SocialAccountState,
 } from '../lib/api';
 import { useAuth } from './useAuth';
 import { StatusMessage } from '../components/StatusMessage';
 
 const PAGE_SIZE = 25;
+
+const ACCOUNT_STATUS: Record<SocialAccountState, string> = {
+  missing_credentials: 'Missing credentials',
+  disabled: 'Publishing disabled',
+  wrong_account: 'Different account connected',
+  unverified: 'Could not verify identity',
+  verified: 'Account identity verified',
+};
+
+function SocialStatus({ token }: { token: string }) {
+  const check = useQuery({
+    queryKey: ['admin', 'social-status'],
+    queryFn: ({ signal }) => getSocialStatus(token, signal),
+    enabled: false,
+    gcTime: 0,
+    retry: false,
+  });
+  return (
+    <section aria-label="English edition social accounts" className="mb-5 text-sm text-ink-soft">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <button
+          type="button"
+          disabled={check.isFetching}
+          onClick={() => void check.refetch()}
+          className="label py-2 text-xs text-ink underline underline-offset-4 hover:text-accent disabled:opacity-50"
+        >
+          Check Instagram and Threads
+        </button>
+        <span>English edition · @globalworldjournal</span>
+      </div>
+      <div role="status" aria-atomic="true">
+        {check.isFetching ? (
+          'Checking account identities…'
+        ) : check.isError ? (
+          <p className="text-accent">Account check failed. Please try again.</p>
+        ) : check.data ? (
+          <div className="flex flex-wrap gap-x-5 gap-y-1">
+            <p>
+              <strong>Instagram</strong> · {ACCOUNT_STATUS[check.data.instagram]}
+            </p>
+            <p>
+              <strong>Threads</strong> · {ACCOUNT_STATUS[check.data.threads]}
+            </p>
+          </div>
+        ) : null}
+      </div>
+      {check.isFetched ? (
+        <p className="mt-1 text-xs">
+          This checks identity only. It sends no posts and does not test publishing permissions.
+        </p>
+      ) : null}
+    </section>
+  );
+}
 
 /**
  * The dashboard's filters live in the URL (`?status=draft&language=es&q=…&page=2`),
@@ -120,12 +176,12 @@ export function Dashboard() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
-      <header className="mb-8 flex items-center justify-between border-b-3 border-ink pb-4">
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b-3 border-ink pb-4">
         <div>
           <p className="kicker">Newsroom</p>
           <h1 className="headline text-3xl text-ink">Dashboard</h1>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
           <span className="label text-[0.6875rem] text-muted">{user?.username}</span>
           <Link
             to="/admin/takedown-requests"
@@ -186,6 +242,8 @@ export function Dashboard() {
           </button>
         </div>
       </header>
+
+      {isAdmin && token ? <SocialStatus token={token} /> : null}
 
       {connectMention.isError ? (
         <p className="mb-4 text-[0.85rem] text-accent">

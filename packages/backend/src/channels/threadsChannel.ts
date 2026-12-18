@@ -7,11 +7,16 @@ import {
 } from '@gwj/shared-types';
 import { z } from 'zod';
 import type { Env } from '../env';
-import { publicCardUrl, renderArticleCard } from '../services/articleCardService';
+import {
+  publicCardUrl,
+  renderArticleCard,
+  SOCIAL_CARD_PREFIX,
+} from '../services/articleCardService';
 import type { UploadService } from '../services/uploadService';
 import type { PublishChannel } from './types';
+import { checkPrimaryProfile, THREADS_GRAPH } from './metaIdentity';
 
-const GRAPH = 'https://graph.threads.com/v1.0';
+const GRAPH = THREADS_GRAPH;
 const POST_LIMIT = 500;
 const ALT_LIMIT = 1_000;
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -151,6 +156,13 @@ function threadsChannel(
     shouldPublish: isFeaturedWithPhoto,
     servesLanguage: (edition) => edition === language,
     isEnabled: () => Boolean(account),
+    checkConnection:
+      language === 'en'
+        ? () =>
+            env.THREADS_ENABLED === true
+              ? checkPrimaryProfile('threads', account)
+              : Promise.resolve('disabled')
+        : undefined,
     // Threads offers no edit of an existing image post. Never repost on an article edit.
     async publish(article, { pending, checkpoint }) {
       if (!account || article.language !== language || article.status !== 'published') {
@@ -174,7 +186,7 @@ function threadsChannel(
             jpeg,
             'threads-card.jpg',
             'image/jpeg',
-            'social-cards/',
+            SOCIAL_CARD_PREFIX,
           );
           imageUrl = publicCardUrl(stored.url, env.CDN_BASE_URL);
         } catch {

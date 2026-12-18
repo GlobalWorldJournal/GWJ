@@ -886,9 +886,9 @@ describe('Threads delivery through the outbox', () => {
     THREADS_ACCESS_TOKEN: 'test-grant',
   };
   const heroImage = { url: 'https://cdn.example.test/articles/lead.jpg', alt: 'A stock exchange' };
-  const card = 'https://cdn.example.test/social-cards/lead.jpg';
+  const card = 'https://cdn.example.test/articles/social-cards/lead.jpg';
   const jpeg = Buffer.from('mock JPEG');
-  function fixture(overrides: Record<string, string> = enabled) {
+  function fixture(overrides: Record<string, string> = enabled, verifyProfile = false) {
     const env = makeEnv({
       THREADS_ENABLED: '',
       THREADS_USER_ID: '',
@@ -904,6 +904,13 @@ describe('Threads delivery through the outbox', () => {
     const render = vi.fn(async () => jpeg);
     const storeImage = vi.fn(async () => ({ url: card, variants: [] }));
     const channels = threadsChannels(env, { storeImage }, render);
+    // Most cases exercise the delivery sequence after identity verification.
+    // The separate gate test below runs the real profile check.
+    if (!verifyProfile) {
+      for (const ch of channels) {
+        if (ch.checkConnection && ch.isEnabled()) ch.checkConnection = async () => 'verified';
+      }
+    }
     return { channels, render, storeImage };
   }
 
@@ -914,6 +921,24 @@ describe('Threads delivery through the outbox', () => {
         fetchAnswering(() => Response.json({ error: 'unexpected request' }, { status: 400 })),
       );
   }
+
+  it('checks the granted Threads identity before uploading an English article', async () => {
+    const { channels, render, storeImage } = fixture(enabled, true);
+    unregister = registerChannels(channels);
+    const fetchSpy = graphMock().mockResolvedValueOnce(
+      Response.json({ id: '123', username: 'a_different_account' }),
+    );
+    const story = await publishArticle({ heroImage, featured: 1 });
+    await drain(channels);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0]?.[1]?.method).toBe('GET');
+    expect((await jobsFor(story.id))[0]?.lastError).toBe(
+      'Social account check failed: wrong_account',
+    );
+    expect(render).not.toHaveBeenCalled();
+    expect(storeImage).not.toHaveBeenCalled();
+    expect(await channelPostsFor(story.id)).toEqual([]);
+  });
 
   it('requires explicit opt-in and independent valid credentials for every edition', async () => {
     const fetchSpy = graphMock();
@@ -1013,7 +1038,7 @@ describe('Threads delivery through the outbox', () => {
       jpeg,
       'threads-card.jpg',
       'image/jpeg',
-      'social-cards/',
+      'articles/social-cards/',
     );
     const params = new URLSearchParams(String(fetchSpy.mock.calls[0]?.[1]?.body));
     expect(params.get('media_type')).toBe('IMAGE');

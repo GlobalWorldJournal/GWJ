@@ -16,14 +16,19 @@ const MAX_HEADLINE_LENGTH = 1024;
 const PHOTO_TIMEOUT_MS = 15_000;
 const ACCEPTED_TYPES: readonly string[] = Object.values(IMAGE_FORMAT_MIME);
 
+const HERO_PREFIX = 'articles/';
+// Both the task role and CloudFront's private-bucket policy cover articles/*.
+// Keep derivatives in a subfolder so they can never be ingested as flat hero keys.
+export const SOCIAL_CARD_PREFIX = 'articles/social-cards/';
+
 /** Only the flat article and social card keys produced by uploadService on the configured CDN. */
 function cdnAssetUrl(
   source: string,
   cdnBaseUrl: string,
-  folder: 'articles' | 'social-cards',
+  folder: typeof HERO_PREFIX | typeof SOCIAL_CARD_PREFIX,
 ): string {
   const invalid = new UnprocessableEntityError(
-    folder === 'articles'
+    folder === HERO_PREFIX
       ? 'Upload the hero image to the journal before previewing.'
       : 'Invalid public card URL.',
   );
@@ -34,7 +39,7 @@ function cdnAssetUrl(
     throw invalid;
   }
   const cdn = new URL(cdnBaseUrl);
-  const prefix = `${cdn.pathname.replace(/\/+$/, '')}/${folder}/`;
+  const prefix = `${cdn.pathname.replace(/\/+$/, '')}/${folder}`;
   if (
     url.protocol !== 'https:' ||
     url.origin !== cdn.origin ||
@@ -43,6 +48,7 @@ function cdnAssetUrl(
     url.search ||
     url.hash ||
     !url.pathname.startsWith(prefix) ||
+    (folder === SOCIAL_CARD_PREFIX && !url.pathname.endsWith('.jpg')) ||
     !/^[\w-][\w.-]*$/.test(url.pathname.slice(prefix.length))
   ) {
     throw invalid;
@@ -52,7 +58,7 @@ function cdnAssetUrl(
 
 /** Public links handed to Meta must be credential-free and confined to the media bucket. */
 export function publicCardUrl(source: string, cdnBaseUrl: string): string {
-  return cdnAssetUrl(source, cdnBaseUrl, 'social-cards');
+  return cdnAssetUrl(source, cdnBaseUrl, SOCIAL_CARD_PREFIX);
 }
 
 async function loadPhoto(url: string, options: RemoteImageOptions): Promise<Buffer> {
@@ -113,7 +119,7 @@ export async function renderArticleCard(
   if (!article.heroImage?.url)
     throw new UnprocessableEntityError('Add a hero image to preview the social card.');
   const photo = await loadPhoto(
-    cdnAssetUrl(article.heroImage.url, cdnBaseUrl, 'articles'),
+    cdnAssetUrl(article.heroImage.url, cdnBaseUrl, HERO_PREFIX),
     options,
   );
   return generateInstagramCard({ photo, headline });

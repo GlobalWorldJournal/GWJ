@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import sharp from 'sharp';
 import { validateImageBuffer } from '@gwj/shared-types/image-validation';
 import { validGifBuffer, validPngBuffer } from '../../__tests__/imageFixtures';
+import { publicCardUrl, SOCIAL_CARD_PREFIX } from '../articleCardService';
 
 interface CapturedPut {
   Bucket: string;
@@ -221,13 +222,14 @@ describe('createUploadService raw storage (storeImage)', () => {
     const service = createUploadService(env);
     const original = await largeJpeg(1080, 1350);
 
-    const result = await service.storeImage(original, 'card.jpg', 'image/jpeg', 'social-cards/');
+    const result = await service.storeImage(original, 'card.jpg', 'image/jpeg', SOCIAL_CARD_PREFIX);
 
     expect(captured).toHaveLength(1);
     const put = captured[0];
     if (!put) throw new Error('no PutObject captured');
     expect(put.ContentType).toBe('image/jpeg');
-    expect(put.Key).toMatch(/^social-cards\/.+-card\.jpg$/);
+    expect(put.Key).toMatch(/^articles\/social-cards\/.+-card\.jpg$/);
+    expect(publicCardUrl(result.url, env.CDN_BASE_URL)).toBe(result.url);
     expect(result.url).toBe(`https://cdn.example.test/${put.Key}`);
     // Byte-for-byte identical — unlike uploadImage, this never re-encodes.
     expect(Buffer.compare(put.Body, original)).toBe(0);
@@ -239,7 +241,7 @@ describe('createUploadService raw storage (storeImage)', () => {
   it('rejects a structurally invalid image before any S3 write', async () => {
     const service = createUploadService(env);
     await expect(
-      service.storeImage(Buffer.from('not an image'), 'card.jpg', 'image/jpeg', 'social-cards/'),
+      service.storeImage(Buffer.from('not an image'), 'card.jpg', 'image/jpeg', SOCIAL_CARD_PREFIX),
     ).rejects.toThrow(/Rejected image upload/i);
     expect(captured).toHaveLength(0);
   });

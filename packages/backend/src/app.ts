@@ -203,7 +203,7 @@ export function buildApp(env: Env, options: CreateAppOptions = {}): BuiltApp {
   app.use(
     '/api/admin',
     adminLimiter,
-    createAdminRouter(env, env.JWT_SECRET, uploadService, options.remoteImage),
+    createAdminRouter(env, env.JWT_SECRET, uploadService, channels, options.remoteImage),
   );
   // Public: Mention's own redirect lands here directly, carrying no admin
   // session of ours (see routes/mentionOauth.ts for why `state` alone is

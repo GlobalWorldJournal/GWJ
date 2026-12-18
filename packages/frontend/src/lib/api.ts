@@ -551,6 +551,26 @@ export function beginMentionAuthorization(token: string): Promise<{ url: string 
   return request('/api/admin/mention/connect', z.object({ url: z.string() }), { token });
 }
 
+const SocialAccountStateSchema = z.enum([
+  'missing_credentials',
+  'disabled',
+  'wrong_account',
+  'unverified',
+  'verified',
+]);
+export type SocialAccountState = z.infer<typeof SocialAccountStateSchema>;
+
+export function getSocialStatus(token: string, signal?: AbortSignal) {
+  return request(
+    '/api/admin/social/status',
+    z.object({
+      instagram: SocialAccountStateSchema,
+      threads: SocialAccountStateSchema,
+    }),
+    { token, signal },
+  );
+}
+
 /* ---------- self-serve advertising ---------- */
 
 export function registerAdvertiser(

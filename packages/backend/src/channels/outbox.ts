@@ -60,6 +60,16 @@ async function runJob(job: ChannelJobRow, channel: PublishChannel): Promise<void
       if (post && post.ref._pendingDeliveryId !== job.id) {
         throw new Error('Unresolved earlier delivery, reconciliation required');
       }
+      // Never upload a new photo under the wrong profile. Already-submitted
+      // deliveries still need reconciliation, even after an account change.
+      if (
+        channel.checkConnection &&
+        post?.ref.submitted !== true &&
+        (!channel.shouldPublish || channel.shouldPublish(article))
+      ) {
+        const status = await channel.checkConnection();
+        if (status !== 'verified') throw new Error(`Social account check failed: ${status}`);
+      }
       const ref = await channel.publish(article, {
         deliveryId: job.id,
         pending: post?.ref,
