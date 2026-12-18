@@ -15,7 +15,7 @@ beforeEach(() => {
 afterEach(() => graph.mockRestore());
 
 describe('edition account verification', () => {
-  it('requires exactly one assigned Instagram account matching both ID and handle for Unified Login', async () => {
+  it('requires one exact Instagram assignment when no other edition is configured', async () => {
     // Cursors without links are normal even when the list fits on one page.
     const paging = { cursors: { before: 'a', after: 'b' } };
     for (const [data, expected] of [
@@ -37,6 +37,47 @@ describe('edition account verification', () => {
       graph.mockResolvedValueOnce(Response.json(data));
       expect(await checkEditionProfile('instagram-unified', grant, 'en')).toBe(expected);
     }
+  });
+
+  it('accepts only the configured edition or the exact pair, independent of portfolio order', async () => {
+    const spanish = { id: '987', username: 'gwj_es' };
+    const paging = { cursors: { before: 'a', after: 'b' } };
+    for (const [language, current, peer] of [
+      ['en', profile, spanish],
+      ['es', spanish, profile],
+    ] as const) {
+      const account = { accountId: current.id, peerAccountId: peer.id, token: grant.token };
+      for (const data of [[current], [current, peer], [peer, current]]) {
+        graph.mockResolvedValueOnce(Response.json({ data, paging }));
+        expect(await checkEditionProfile('instagram-unified', account, language)).toBe('verified');
+      }
+      for (const response of [
+        { data: [peer] },
+        { data: [current, current] },
+        { data: [peer, peer] },
+        { data: [current, { ...peer, id: '777' }] },
+        { data: [current, { ...peer, username: 'unrelated' }] },
+        { data: [current, { ...peer, username: current.username }] },
+        { data: [current, { ...peer, id: current.id }] },
+        {
+          data: [
+            { ...current, username: peer.username },
+            { ...peer, username: current.username },
+          ],
+        },
+        { data: [peer, current, { id: '777', username: 'unrelated' }] },
+        { data: [peer, current], paging: { ...paging, next: 'more' } },
+        { data: [peer, current], paging: { previous: 'more' } },
+      ]) {
+        graph.mockResolvedValueOnce(Response.json(response));
+        expect(await checkEditionProfile('instagram-unified', account, language)).not.toBe(
+          'verified',
+        );
+      }
+    }
+    const repeated = { ...grant, peerAccountId: profile.id };
+    graph.mockResolvedValueOnce(Response.json({ data: [profile, { ...spanish, id: profile.id }] }));
+    expect(await checkEditionProfile('instagram-unified', repeated, 'en')).not.toBe('verified');
   });
 
   it('checks the linked Instagram business account and Threads user without posting to Facebook', async () => {

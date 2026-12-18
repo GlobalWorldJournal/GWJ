@@ -9,12 +9,11 @@ type MetaEdition = 'en' | 'es';
 const READ_TIMEOUT_MS = 8_000;
 const profile = z.object({ id: z.string().regex(/^[1-9]\d*$/), username: z.string().min(1) });
 const linkedPage = z.object({ instagram_business_account: profile });
-// A Unified Login token belongs to a business portfolio. Reject grants to
-// multiple profiles, even when the requested account is first on page one.
-// Cursors can appear on a single page. A next or previous URL cannot.
-const assignedInstagramAccount = z
+// Meta can return the portfolio's combined assignments even after separate
+// consents. Cursors are normal on a complete list, pagination links are not.
+const assignedInstagramAccounts = z
   .object({
-    data: z.tuple([profile.strict()]),
+    data: z.array(profile.strict()).min(1).max(2),
     paging: z
       .object({
         cursors: z
@@ -24,8 +23,22 @@ const assignedInstagramAccount = z
       .strict()
       .optional(),
   })
-  .strict()
-  .transform(({ data }) => data[0]);
+  .strict();
+
+type Grant = { accountId: string; token: string; peerAccountId?: string };
+
+function verifyAssignments(data: unknown, account: Grant, edition: MetaEdition): ConnectionState {
+  const { data: profiles } = assignedInstagramAccounts.parse(data);
+  const matches = (id: string, language: MetaEdition) =>
+    profiles.some((p) => p.id === id && p.username === metaProfilesFor(language).username);
+  if (profiles.length === 2) {
+    const peer = account.peerAccountId;
+    if (!peer || peer === account.accountId || !matches(peer, edition === 'en' ? 'es' : 'en')) {
+      return 'unverified';
+    }
+  }
+  return matches(account.accountId, edition) ? 'verified' : 'wrong_account';
+}
 
 const checks = {
   instagram: {
@@ -34,7 +47,6 @@ const checks = {
   },
   'instagram-unified': {
     uri: `${INSTAGRAM_UNIFIED_GRAPH}/me/assigned_instagram_accounts?fields=id,username`,
-    schema: assignedInstagramAccount,
   },
   threads: { uri: `${THREADS_GRAPH}/me?fields=id,username`, schema: profile },
 };
@@ -54,11 +66,11 @@ export type ConnectionState =
  */
 export async function checkEditionProfile(
   platform: keyof typeof checks,
-  account: { accountId: string; token: string } | undefined,
+  account: Grant | undefined,
   edition: MetaEdition,
 ): Promise<ConnectionState> {
   if (!account) return 'missing_credentials';
-  const { uri, schema } = checks[platform];
+  const { uri } = checks[platform];
   try {
     const response = await fetch(uri, {
       method: 'GET',
@@ -69,9 +81,9 @@ export async function checkEditionProfile(
     if (!response.ok) return 'unverified';
     const data: unknown = await response.json();
     if (data && typeof data === 'object' && 'error' in data) return 'unverified';
-    const actual = schema.parse(data);
-    const handle =
-      platform === 'instagram-unified' ? actual.username : actual.username.toLowerCase();
+    if (platform === 'instagram-unified') return verifyAssignments(data, account, edition);
+    const actual = checks[platform].schema.parse(data);
+    const handle = actual.username.toLowerCase();
     return actual.id === account.accountId && handle === metaProfilesFor(edition).username
       ? 'verified'
       : 'wrong_account';

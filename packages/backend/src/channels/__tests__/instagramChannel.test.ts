@@ -8,6 +8,9 @@ const CARD = `${CDN}/articles/social-cards/card.jpg`;
 const PHOTO = `${CDN}/articles/bridge.jpg`;
 const GRAPH = 'https://graph.facebook.com/v26.0';
 const UNIFIED = 'https://graph.facebook.com/v27.0';
+const ASSIGNMENTS = `${UNIFIED}/me/assigned_instagram_accounts?fields=id,username`;
+const english = { id: '11', username: 'globalworldjournal' };
+const spanish = { id: '22', username: 'gwj_es' };
 const story = {
   language: 'en',
   status: 'published',
@@ -67,11 +70,12 @@ beforeEach(() => {
 afterEach(() => graph.mockRestore());
 
 describe('instagramChannels', () => {
-  for (const [language, accountId, username] of [
-    ['en', '11', 'globalworldjournal'],
-    ['es', '22', 'gwj_es'],
+  for (const [language, current, peer] of [
+    ['en', english, spanish],
+    ['es', spanish, english],
   ] as const) {
     it(`uses only the ${language} Unified Login grant and Graph version for all stages`, async () => {
+      const accountId = current.id;
       const { channel, context } = setup(
         {
           INSTAGRAM_ACCESS_TOKEN: 'bisu-en',
@@ -81,7 +85,7 @@ describe('instagramChannels', () => {
         },
         language,
       );
-      graph.mockResolvedValueOnce(Response.json({ data: [{ id: accountId, username }] }));
+      graph.mockResolvedValueOnce(Response.json({ data: [peer, current] }));
       ready();
       expect(await channel.checkConnection?.()).toBe('verified');
       const post = await channel.publish({ ...story, language }, context);
@@ -92,7 +96,7 @@ describe('instagramChannels', () => {
         [{ ...state, ...identity, submitted: true }],
       ]);
       expect(graph.mock.calls.map(([url]) => url)).toEqual([
-        `${UNIFIED}/me/assigned_instagram_accounts?fields=id,username`,
+        ASSIGNMENTS,
         `${UNIFIED}/${accountId}/media`,
         `${UNIFIED}/33?fields=status_code`,
         `${UNIFIED}/${accountId}/media_publish`,
@@ -106,6 +110,23 @@ describe('instagramChannels', () => {
       }
     });
   }
+
+  it('does not accept a second assignment for a Page-only or incomplete peer edition', async () => {
+    for (const peer of [
+      {},
+      { INSTAGRAM_PAGE_TOKEN_ES: 'dedicated-page-es' },
+      { INSTAGRAM_ACCESS_TOKEN_ES: 'bisu-es', INSTAGRAM_ACCOUNT_ID_ES: undefined },
+    ]) {
+      const { channel } = setup({ INSTAGRAM_ACCESS_TOKEN: 'bisu-en', ...peer });
+      graph.mockResolvedValueOnce(Response.json({ data: [english, spanish] }));
+      expect(await channel.checkConnection?.()).not.toBe('verified');
+    }
+    expect(graph).toHaveBeenCalledTimes(3);
+    for (const [url, options] of graph.mock.calls) {
+      expect(url).toBe(ASSIGNMENTS);
+      expect(options).toMatchObject({ method: 'GET' });
+    }
+  });
 
   it('never falls back to Page grants after invalid, duplicated or refused Unified Login grants', async () => {
     for (const config of [
@@ -124,10 +145,7 @@ describe('instagramChannels', () => {
     await expect(channel.publish(story, context)).rejects.toThrow(
       /^instagram media: invalid response, HTTP 401, Graph code 190$/,
     );
-    expect(graph.mock.calls.map(([url]) => url)).toEqual([
-      `${UNIFIED}/me/assigned_instagram_accounts?fields=id,username`,
-      `${UNIFIED}/11/media`,
-    ]);
+    expect(graph.mock.calls.map(([url]) => url)).toEqual([ASSIGNMENTS, `${UNIFIED}/11/media`]);
   });
 
   it('cannot switch APIs during a retry or use Page credentials on a Unified Login post for withdrawal', async () => {

@@ -55,6 +55,18 @@ ACM validation CNAMEs (`terraform output acm_apis_validation` /
 point `api`/`mcp` at the shared ALB and `cdn` at the CloudFront domain
 (DNS-only). Run the seed as a one-shot ECS task per `docs/INFRA.md`.
 
+## Instagram and Threads
+
+The production defaults enable English and Spanish on Threads. To disable both,
+set `threads_editions = []` and deploy the updated task definition. Instagram
+uses its own credentials for each edition.
+
+The first plan imports the six existing `/gwj/` SecureStrings listed in
+`local.existing_social_grants`. Confirm all six exist before applying and
+check the plan for unexpected replacements. Rotate values in Parameter Store
+and restart the backend tasks to load them. Keep state and saved plans private
+because they can contain sensitive values. See the [publishing guide](../docs/social-publishing.md).
+
 ## Stripe (self-serve advertising)
 
 `/gwj/STRIPE_SECRET_KEY` and `/gwj/STRIPE_WEBHOOK_SECRET` are created with the

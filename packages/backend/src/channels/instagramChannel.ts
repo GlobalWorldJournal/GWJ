@@ -22,6 +22,7 @@ const ALT_TEXT_LIMIT = 1_000;
 
 type Account = {
   accountId: string;
+  peerAccountId?: string;
   token: string;
   unifiedLogin: boolean;
   deleteGrant?: string;
@@ -301,6 +302,14 @@ export function instagramChannels(
     ],
   ] as const;
   return editions.map(([language, accountId, token, deleteGrant, unifiedLogin]) => {
+    // Only a second explicitly configured Unified Login grant can explain
+    // another assignment. Page credentials never extend this allowlist.
+    const peerAccountId = unifiedLogin
+      ? editions.find(
+          ([other, id, grant, , unified]) =>
+            other !== language && unified && id && grant && !/\s/.test(grant),
+        )?.[1]
+      : undefined;
     const shared = editions.some(
       ([other, id, grant]) =>
         other !== language && id && grant && (id === accountId || grant === token),
@@ -309,6 +318,7 @@ export function instagramChannels(
       !shared && accountId && graphId.safeParse(accountId).success && token && !/\s/.test(token)
         ? {
             accountId,
+            peerAccountId,
             token,
             unifiedLogin,
             deleteGrant: unifiedLogin ? undefined : deleteGrant,
