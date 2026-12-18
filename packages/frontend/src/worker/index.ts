@@ -27,6 +27,7 @@ import {
   type PublicArticle,
 } from '@gwj/shared-types';
 import { categoryLabel, translate } from '../lib/dictionary';
+import { articlesForEdition } from '../lib/readerEdition';
 import { articleDataScript } from '../lib/serverData';
 import { API_CACHE_TTL_SECONDS, fetchJson, type ApiResult } from './edgeCache';
 import {
@@ -667,7 +668,7 @@ async function handleFeed(request: Request, config: Config, lang: Language): Pro
   const result = await fetchLatestPage(config, request.signal, { page: 1, language: lang });
   if (!result) return unavailable();
   const selfUrl = editionUrl(config.siteUrl, lang, '/feed.xml');
-  const items = result.data
+  const items = articlesForEdition(result.data, lang)
     .map((a) => {
       const link = articleUrl(config, a);
       const image = a.heroImage?.url;

@@ -1,9 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import type { Article } from '@gwj/shared-types';
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LanguageProvider } from '../../lib/i18n';
+import { LanguageSwitcher } from '../../components/LanguageSwitcher';
+import { useActiveLocale } from '../../lib/locale';
 import { Home, isFresh, sortForHome } from '../Home';
 
 function makeArticle(overrides: Partial<Article> = {}): Article {
@@ -46,6 +48,24 @@ describe('sortForHome', () => {
     const sorted = sortForHome([oldFeatured, freshUnfeatured]);
 
     expect(sorted.map((a) => a.id)).toEqual(['fresh', 'old']);
+  });
+
+  it('can lead with different stories in two editions despite identical timestamps across editions', () => {
+    const older = makeArticle({ id: 'older', publishedAt: '2026-10-10T12:00:00Z', featured: 0 });
+    const newer = makeArticle({ id: 'newer', publishedAt: '2026-10-10T13:00:00Z', featured: 0 });
+    expect(sortForHome([older, newer])[0]?.id).toBe('newer');
+    expect(
+      sortForHome([
+        { ...older, language: 'es', featured: 1 },
+        { ...newer, language: 'es' },
+      ])[0]?.id,
+    ).toBe('older');
+  });
+
+  it('caps priority even for a very high manually selected rank', () => {
+    const old = makeArticle({ id: 'old', publishedAt: '2026-10-10T12:00:00Z', featured: 99 });
+    const fresh = makeArticle({ id: 'fresh', publishedAt: '2026-10-10T16:00:00Z', featured: 0 });
+    expect(sortForHome([old, fresh])[0]?.id).toBe('fresh');
   });
 
   it('still uses featured as a tiebreak between stories published at the same moment', () => {
@@ -149,5 +169,77 @@ describe('front page reading order', () => {
     expect(first?.querySelector('img')).toHaveAttribute('fetchpriority', 'high');
     expect(second?.querySelector('h3')).toHaveTextContent('Second story');
     expect(container.querySelectorAll('img[fetchpriority="high"]')).toHaveLength(1);
+  });
+});
+
+function EditionHome() {
+  const language = useActiveLocale();
+  return (
+    <LanguageProvider lang={language}>
+      <LanguageSwitcher />
+      <Home />
+    </LanguageProvider>
+  );
+}
+
+describe('edition changes', () => {
+  it('switches the lead, most-read stories and article links together on desktop and mobile', () => {
+    const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+    for (const language of ['en', 'es', 'fr'] as const) {
+      const row = makeArticle({
+        id: language,
+        language,
+        title: `Latest ${language}`,
+        slug: `latest-${language}`,
+        publishedAt: '2026-10-10T12:00:00Z',
+      });
+      const lead = makeArticle({
+        id: `ranked-${language}`,
+        language,
+        title: `Ranked ${language}`,
+        slug: `ranked-${language}`,
+        featured: language === 'es' ? 2 : language === 'fr' ? 1 : 0,
+        publishedAt: '2026-10-10T09:00:00Z',
+      });
+      const popular = makeArticle({
+        id: `read-${language}`,
+        language,
+        title: `Read ${language}`,
+        slug: `read-${language}`,
+      });
+      client.setQueryData(['articles', 'home', language], { data: [row, lead] });
+      client.setQueryData(['articles', 'popular', language, 6], { data: [popular] });
+    }
+    const { container } = render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <EditionHome />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    function expectEdition(language: string, lead: string, previous?: string) {
+      expect(document.documentElement.lang).toBe(language);
+      expect(container.querySelector('article h2')).toHaveTextContent(lead);
+      expect(screen.getByText(`Read ${language}`)).toBeInTheDocument();
+      if (previous) expect(screen.queryByText(`Read ${previous}`)).toBeNull();
+      const links = Array.from(container.querySelectorAll('a[href*="/article/"]'), (a) =>
+        a.getAttribute('href'),
+      );
+      expect(links).toHaveLength(3);
+      expect(
+        links.every(
+          (link) =>
+            link?.startsWith(`${language === 'en' ? '' : `/${language}`}/article/`) &&
+            link.endsWith(`-${language}`),
+        ),
+      ).toBe(true);
+    }
+    expectEdition('en', 'Latest en');
+    fireEvent.click(screen.getByRole('link', { name: 'Español' }));
+    expectEdition('es', 'Ranked es', 'en');
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'fr' } });
+    expectEdition('fr', 'Latest fr', 'es');
+    fireEvent.click(screen.getByRole('link', { name: 'English' }));
+    expectEdition('en', 'Latest en', 'fr');
   });
 });

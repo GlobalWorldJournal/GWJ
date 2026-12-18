@@ -512,7 +512,13 @@ describe('worker locale parsing', () => {
     const fetchSpy = vi
       .fn()
       .mockResolvedValueOnce(
-        Response.json(apiPage([apiArticle({ slug: 'hola', title: 'Hola', language: 'es' })])),
+        Response.json(
+          apiPage([
+            apiArticle({ slug: 'hello', title: 'Hello', language: 'en' }),
+            apiArticle({ slug: 'oculto', title: 'Oculto', language: 'es', status: 'draft' }),
+            apiArticle({ slug: 'hola', title: 'Hola', language: 'es' }),
+          ]),
+        ),
       )
       .mockResolvedValueOnce(Response.json(apiPage([])));
     vi.stubGlobal('fetch', fetchSpy);
@@ -521,6 +527,8 @@ describe('worker locale parsing', () => {
     expect(xml).toContain('<language>es</language>');
     expect(xml).toContain(`<atom:link href="${SITE}/es/feed.xml" rel="self"`);
     expect(xml).toContain(`<link>${SITE}/es/article/hola</link>`);
+    expect(xml).not.toContain('hello');
+    expect(xml).not.toContain('oculto');
     const requested = String(fetchSpy.mock.calls[0]?.[0]);
     expect(requested).toContain('language=es');
     expect(requested).toContain('sort=latest');

@@ -1,6 +1,13 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import type { PaginatedArticles } from '@gwj/shared-types';
-import { getArticles, getArticleCard, ApiContractError, ApiRequestError } from '../api';
+import {
+  getArticles,
+  getPopularArticles,
+  searchArticles,
+  getArticleCard,
+  ApiContractError,
+  ApiRequestError,
+} from '../api';
 
 const validPayload: PaginatedArticles = {
   data: [
@@ -86,6 +93,38 @@ describe('api', () => {
     expect(result.data).toHaveLength(1);
     expect(result.data[0]?.slug).toBe('a-valid-article');
     expect(result.pagination.total).toBe(1);
+  });
+
+  it('requests a fresh English pool by default and honors explicit editorial order', async () => {
+    const fetchMock = mockFetchOnce(validPayload);
+    vi.stubGlobal('fetch', fetchMock);
+    await getArticles({ category: 'World' });
+    await getArticles({ language: 'es', sort: 'editorial' });
+    const first = new URL(String(fetchMock.mock.calls[0]?.[0])).searchParams;
+    expect(first.get('language')).toBe('en');
+    expect(first.get('sort')).toBe('latest');
+    const second = new URL(String(fetchMock.mock.calls[1]?.[0])).searchParams;
+    expect(second.get('language')).toBe('es');
+    expect(second.get('sort')).toBe('editorial');
+  });
+
+  it('keeps only published stories from the requested edition on reader lists, search and popular rails', async () => {
+    const [item] = validPayload.data;
+    const mixed = {
+      ...validPayload,
+      data: [
+        item,
+        { ...item, language: 'fr', slug: 'french' },
+        { ...item, language: 'es', slug: 'spanish' },
+        { ...item, language: 'fr', status: 'draft', slug: 'draft' },
+      ],
+    };
+    vi.stubGlobal('fetch', mockFetchOnce(mixed));
+    const french = await getArticles({ language: 'fr' });
+    expect(french.data.map((a) => a.slug)).toEqual(['french']);
+    expect(french.pagination).toEqual(validPayload.pagination);
+    expect((await searchArticles('news', 1, 'es')).data.map((a) => a.slug)).toEqual(['spanish']);
+    expect((await getPopularArticles('fr', 6)).data.map((a) => a.slug)).toEqual(['french']);
   });
 
   it('throws ApiContractError on a malformed payload', async () => {

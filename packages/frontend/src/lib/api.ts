@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  DEFAULT_LANGUAGE,
   ActiveAdResponseSchema,
   AdCampaignSchema,
   PaginatedAdCampaignsSchema,
@@ -75,6 +76,7 @@ import {
   type AdvertiserLoginInput,
   type AdvertiserRegisterInput,
 } from '@gwj/shared-types';
+import { articlesForEdition } from './readerEdition';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '';
 
@@ -183,29 +185,33 @@ export interface ArticlesQuery {
   tag?: string;
   /** Only stories by this exact byline. */
   author?: string;
-  /** `latest`: newest first instead of the front-page (featured) order. */
+  /** Reader lists default to newest first, before any local promotion on the home page. */
   sort?: 'editorial' | 'latest';
   page?: number;
   limit?: number;
 }
 
-export function getArticles(
+export async function getArticles(
   query: ArticlesQuery = {},
   signal?: AbortSignal,
 ): Promise<PaginatedPublicArticles> {
-  return request('/api/articles', PaginatedPublicArticlesSchema, {
+  const language = query.language ?? DEFAULT_LANGUAGE;
+  const pageData = await request('/api/articles', PaginatedPublicArticlesSchema, {
     params: {
       category: query.category,
-      language: query.language,
+      language,
       featured: query.featured,
       tag: query.tag,
       author: query.author,
-      sort: query.sort,
+      // The API's editorial order ranks every featured item ahead of ordinary
+      // news, even if it is months older. Keep the recent pool paginable.
+      sort: query.sort ?? 'latest',
       page: query.page,
       limit: query.limit,
     },
     signal,
   });
+  return { ...pageData, data: articlesForEdition(pageData.data, language) };
 }
 
 export function getArticle(slug: string, signal?: AbortSignal): Promise<PublicArticle> {
@@ -217,15 +223,16 @@ export function getInstagramFeed(language: Language, signal?: AbortSignal): Prom
 }
 
 /** An edition's most read stories over the last couple of days, most read first. */
-export function getPopularArticles(
+export async function getPopularArticles(
   language: Language,
   limit: number,
   signal?: AbortSignal,
 ): Promise<PopularArticles> {
-  return request('/api/articles/popular', PopularArticlesSchema, {
+  const pageData = await request('/api/articles/popular', PopularArticlesSchema, {
     params: { language, limit },
     signal,
   });
+  return { ...pageData, data: articlesForEdition(pageData.data, language) };
 }
 
 /**
@@ -243,16 +250,17 @@ export function getCategories(signal?: AbortSignal): Promise<CategoryDoc[]> {
   return request('/api/categories', z.array(CategoryDocSchema), { signal });
 }
 
-export function searchArticles(
+export async function searchArticles(
   q: string,
   page = 1,
-  language?: Language,
+  language: Language = DEFAULT_LANGUAGE,
   signal?: AbortSignal,
 ): Promise<PaginatedPublicArticles> {
-  return request('/api/search', PaginatedPublicArticlesSchema, {
+  const pageData = await request('/api/search', PaginatedPublicArticlesSchema, {
     params: { q, page, language },
     signal,
   });
+  return { ...pageData, data: articlesForEdition(pageData.data, language) };
 }
 
 export function login(username: string, password: string): Promise<LoginResponse> {

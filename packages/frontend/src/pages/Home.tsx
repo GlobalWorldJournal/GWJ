@@ -43,17 +43,27 @@ function useHomeArticles(lang: Language) {
   });
 }
 
-/**
- * Newest first, `featured` only as a tiebreak: sorting by `featured` alone
- * let old seed stories with a high manual rank bury every new story (which
- * defaults to 0) forever — the front page never looked like it updated.
- */
+// Eufesio assigns a different rank to each published edition. Limit the
+// advantage of any manual or automatic rank to four hours, even for old seeds.
+// Apply this only to the edition's recent pool, never to the chronological feed.
+const PRIORITY_STEP_MS = 2 * 60 * 60 * 1000;
+const MAX_PRIORITY = 2;
+
+function publicationTime(article: Article): number {
+  return Date.parse(article.publishedAt ?? article.createdAt);
+}
+
+function homeScore(article: Article): number {
+  return publicationTime(article) + Math.min(MAX_PRIORITY, article.featured) * PRIORITY_STEP_MS;
+}
+
 export function sortForHome(articles: Article[]): Article[] {
-  return [...articles].sort((a, b) => {
-    const dateDiff =
-      Date.parse(b.publishedAt ?? b.createdAt) - Date.parse(a.publishedAt ?? a.createdAt);
-    return dateDiff !== 0 ? dateDiff : b.featured - a.featured;
-  });
+  return [...articles].sort(
+    (a, b) =>
+      homeScore(b) - homeScore(a) ||
+      publicationTime(b) - publicationTime(a) ||
+      b.featured - a.featured,
+  );
 }
 
 /** A section's sparse old stories read as a neglected paper, not "more of the best":
