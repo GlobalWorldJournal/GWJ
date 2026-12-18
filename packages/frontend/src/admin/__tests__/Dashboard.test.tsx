@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Article, PaginatedArticles } from '@gwj/shared-types';
@@ -97,6 +97,12 @@ describe('Dashboard social accounts', () => {
     fireEvent.click(check);
     await screen.findByText(/Account identity verified/);
     expect(screen.getByText(/Publishing disabled/)).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'English · @globalworldjournal' })).toHaveTextContent(
+      'Account identity verified',
+    );
+    const spanish = screen.getByRole('region', { name: 'Español · @gwj_es' });
+    expect(spanish).toHaveTextContent('Spanish account checks are unavailable');
+    expect(spanish).not.toHaveTextContent('verified');
     expect(screen.getByText(/sends no posts/)).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledExactlyOnceWith(
       expect.stringMatching(/\/api\/admin\/social\/status$/),
@@ -114,6 +120,45 @@ describe('Dashboard social accounts', () => {
     await screen.findByText(/Account check failed/);
     expect(screen.queryByText(/Account identity verified/)).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it('checks both editions with one request and keeps each platform result on its own profile', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          instagram: 'verified',
+          threads: 'disabled',
+          es: { instagram: 'wrong_account', threads: 'unverified' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          instagram: 'verified',
+          threads: 'verified',
+          es: { instagram: 'verified', threads: 'invalid' },
+        }),
+      );
+    vi.stubGlobal('fetch', fetch);
+    renderAt('/admin');
+    await screen.findByText('A Story');
+    expect(fetch).not.toHaveBeenCalled();
+    const button = screen.getByRole('button', { name: 'Check Instagram and Threads' });
+    fireEvent.click(button);
+    const english = await screen.findByRole('region', { name: 'English · @globalworldjournal' });
+    const spanish = screen.getByRole('region', { name: 'Español · @gwj_es' });
+    expect(within(english).getByText(/Account identity verified/)).toHaveTextContent('Instagram');
+    expect(within(english).getByText(/Publishing disabled/)).toHaveTextContent('Threads');
+    expect(within(spanish).getByText(/Different account connected/)).toHaveTextContent('Instagram');
+    expect(within(spanish).getByText(/Could not verify identity/)).toHaveTextContent('Threads');
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/admin\/social\/status$/),
+      expect.objectContaining({ method: 'GET', headers: { Authorization: 'Bearer jwt' } }),
+    );
+    fireEvent.click(button);
+    await screen.findByText(/Account check failed/);
+    expect(screen.queryByText(/Account identity verified/)).toBeNull();
+    expect(screen.queryByText(/Different account connected/)).toBeNull();
   });
 });
 

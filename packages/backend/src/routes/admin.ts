@@ -39,7 +39,7 @@ import { adCampaignService } from '../services/adCampaignService';
 import { renderArticleCard } from '../services/articleCardService';
 import { articleService } from '../services/articleService';
 import { takedownService } from '../services/takedownService';
-import { primaryProfileStatus } from '../channels/metaIdentity';
+import { metaProfileStatus } from '../channels/metaIdentity';
 import type { PublishChannel } from '../channels/types';
 import { beginAuthorization } from '../channels/mentionOauthService';
 import type { Env } from '../env';
@@ -141,7 +141,7 @@ export function createAdminRouter(
   router.use(requireAuth(jwtSecret));
 
   router.get('/social/status', requireAdmin(), async (_req: Request, res: Response) => {
-    res.json(await primaryProfileStatus(channels));
+    res.json(await metaProfileStatus(channels));
   });
 
   router.get(

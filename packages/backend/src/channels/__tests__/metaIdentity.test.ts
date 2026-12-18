@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import type { Env } from '../../env';
-import { checkPrimaryProfile, primaryProfileStatus } from '../metaIdentity';
+import { checkEditionProfile, metaProfileStatus } from '../metaIdentity';
 import { instagramChannels } from '../instagramChannel';
 import { facebookChannels } from '../facebookChannel';
 import { threadsChannels } from '../threadsChannel';
@@ -14,7 +14,7 @@ beforeEach(() => {
 });
 afterEach(() => graph.mockRestore());
 
-describe('primary account verification', () => {
+describe('edition account verification', () => {
   it('checks the linked Instagram business account and Threads user without posting to Facebook', async () => {
     const env = {
       INSTAGRAM_ACCOUNT_ID: '123',
@@ -33,9 +33,10 @@ describe('primary account verification', () => {
     graph
       .mockResolvedValueOnce(Response.json({ instagram_business_account: profile }))
       .mockResolvedValueOnce(Response.json({ id: '456', username: 'GlobalWorldJournal' }));
-    expect(await primaryProfileStatus(channels)).toEqual({
+    expect(await metaProfileStatus(channels)).toEqual({
       instagram: 'verified',
       threads: 'verified',
+      es: { instagram: 'missing_credentials', threads: 'disabled' },
     });
     expect(storeImage).not.toHaveBeenCalled();
     expect(graph).toHaveBeenCalledTimes(2);
@@ -55,25 +56,63 @@ describe('primary account verification', () => {
     }
   });
 
+  it('uses distinct Spanish grants and rejects cross-wired accounts even when the ID matches', async () => {
+    const env = {
+      INSTAGRAM_ACCOUNT_ID_ES: '234',
+      INSTAGRAM_PAGE_TOKEN_ES: 'mock-page-es',
+      FACEBOOK_PAGE_ID_ES: '1234',
+      THREADS_ENABLED_ES: true,
+      THREADS_USER_ID_ES: '567',
+      THREADS_ACCESS_TOKEN_ES: 'mock-threads-es',
+    } as Env;
+    const storeImage = mock(async () => ({ url: 'unused', variants: [] }));
+    const channels = [
+      ...instagramChannels(env, { storeImage }),
+      ...threadsChannels(env, { storeImage }),
+    ];
+    expect(facebookChannels(env).some((ch) => ch.isEnabled())).toBe(false);
+    graph
+      .mockResolvedValueOnce(
+        Response.json({ instagram_business_account: { id: '234', username: 'GWJ_ES' } }),
+      )
+      .mockResolvedValueOnce(Response.json({ id: '567', username: 'gwj_es' }))
+      .mockResolvedValueOnce(
+        Response.json({ instagram_business_account: { id: '234', username: profile.username } }),
+      )
+      .mockResolvedValueOnce(Response.json({ id: '567', username: profile.username }));
+    expect(await metaProfileStatus(channels)).toEqual({
+      instagram: 'missing_credentials',
+      threads: 'disabled',
+      es: { instagram: 'verified', threads: 'verified' },
+    });
+    expect((await metaProfileStatus(channels)).es).toEqual({
+      instagram: 'wrong_account',
+      threads: 'wrong_account',
+    });
+    expect(graph.mock.calls[0]?.[1]?.headers).toEqual({ Authorization: 'Bearer mock-page-es' });
+    expect(graph.mock.calls[1]?.[1]?.headers).toEqual({ Authorization: 'Bearer mock-threads-es' });
+    expect(storeImage).not.toHaveBeenCalled();
+  });
+
   it('requires both the configured numeric ID and the newsroom username', async () => {
     graph
       .mockResolvedValueOnce(
         Response.json({ instagram_business_account: { ...profile, id: '888' } }),
       )
       .mockResolvedValueOnce(Response.json({ ...profile, username: 'another' }));
-    expect(await checkPrimaryProfile('instagram', grant)).toBe('wrong_account');
-    expect(await checkPrimaryProfile('threads', grant)).toBe('wrong_account');
+    expect(await checkEditionProfile('instagram', grant, 'en')).toBe('wrong_account');
+    expect(await checkEditionProfile('threads', grant, 'en')).toBe('wrong_account');
   });
 
   it('does not expose a missing link, refused grant or invalid response as a verified account', async () => {
-    expect(await checkPrimaryProfile('threads', undefined)).toBe('missing_credentials');
+    expect(await checkEditionProfile('threads', undefined, 'en')).toBe('missing_credentials');
     expect(graph).not.toHaveBeenCalled();
     graph
       .mockResolvedValueOnce(Response.json({ id: '123' }))
       .mockResolvedValueOnce(Response.json({ error: { message: grant.token } }, { status: 403 }))
       .mockRejectedValueOnce(new Error(grant.token));
-    expect(await checkPrimaryProfile('instagram', grant)).toBe('unverified');
-    expect(await checkPrimaryProfile('threads', grant)).toBe('unverified');
-    expect(await checkPrimaryProfile('threads', grant)).toBe('unverified');
+    expect(await checkEditionProfile('instagram', grant, 'en')).toBe('unverified');
+    expect(await checkEditionProfile('threads', grant, 'en')).toBe('unverified');
+    expect(await checkEditionProfile('threads', grant, 'en')).toBe('unverified');
   });
 });

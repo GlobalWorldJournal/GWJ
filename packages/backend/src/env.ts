@@ -173,12 +173,10 @@ const EnvSchema = z.object({
   FACEBOOK_PAGE_TOKEN_ES: outOfBandSecret,
 
   // --- Instagram distribution channels ---
-  // Posted through the same Graph API as the linked Facebook Page, authorized
-  // by that Page's own token (FACEBOOK_PAGE_TOKEN per edition) — only the
-  // Instagram Business account id is Instagram's own. OPTIONAL per edition.
-  // Prefer a dedicated Page grant for English Instagram so bringing it online
-  // never requires adding a token to the separate Facebook publisher.
+  // Dedicated Page grants let each Instagram account work independently
+  // without enabling the separate Facebook publisher.
   INSTAGRAM_PAGE_TOKEN: outOfBandSecret,
+  INSTAGRAM_PAGE_TOKEN_ES: outOfBandSecret,
   INSTAGRAM_ACCOUNT_ID: outOfBandSecret,
   INSTAGRAM_ACCOUNT_ID_ES: outOfBandSecret,
   INSTAGRAM_ACCOUNT_ID_FR: outOfBandSecret,

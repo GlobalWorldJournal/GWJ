@@ -386,7 +386,7 @@ function handleHome(env: Env, request: Request, config: Config, lang: Language) 
     {
       ...homeMeta(lang),
       url: editionUrl(config.siteUrl, lang, '/'),
-      jsonLd: [websiteJsonLd(config.siteUrl), organizationJsonLd(config.siteUrl)],
+      jsonLd: [websiteJsonLd(config.siteUrl), organizationJsonLd(config.siteUrl, lang)],
       lang,
     },
     config,

@@ -560,15 +560,19 @@ const SocialAccountStateSchema = z.enum([
 ]);
 export type SocialAccountState = z.infer<typeof SocialAccountStateSchema>;
 
+const EditionSocialStatusSchema = z.object({
+  instagram: SocialAccountStateSchema,
+  threads: SocialAccountStateSchema,
+});
+
+// English remains at the top level. During a rolling deploy the previous
+// server can still answer without a Spanish check.
+const SocialStatusSchema = EditionSocialStatusSchema.extend({
+  es: EditionSocialStatusSchema.optional(),
+});
+
 export function getSocialStatus(token: string, signal?: AbortSignal) {
-  return request(
-    '/api/admin/social/status',
-    z.object({
-      instagram: SocialAccountStateSchema,
-      threads: SocialAccountStateSchema,
-    }),
-    { token, signal },
-  );
+  return request('/api/admin/social/status', SocialStatusSchema, { token, signal });
 }
 
 /* ---------- self-serve advertising ---------- */

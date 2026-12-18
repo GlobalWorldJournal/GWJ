@@ -204,7 +204,8 @@ describe('GWJ API', () => {
       .set('authorization', `Bearer ${await loginToken()}`)
       .expect('Cache-Control', 'no-store')
       .expect(200);
-    expect(response.body).toEqual({ instagram: 'missing_credentials', threads: 'disabled' });
+    const inactive = { instagram: 'missing_credentials', threads: 'disabled' };
+    expect(response.body).toEqual({ ...inactive, es: inactive });
   });
 
   it('renders a private JPEG for a saved draft without publishing it', async () => {

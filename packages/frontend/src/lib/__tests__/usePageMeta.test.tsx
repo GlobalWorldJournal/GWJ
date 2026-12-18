@@ -82,6 +82,22 @@ afterEach(() => {
 });
 
 describe('page metadata when React takes over', () => {
+  it('switches the organization profiles when a reader enters and leaves the Spanish edition', () => {
+    const view = render(page('/', homeMeta('en')));
+    view.rerender(page('/es', homeMeta('es')));
+    expect(document.head.textContent).toContain('https://www.instagram.com/gwj_es/');
+    expect(document.head.textContent).toContain('https://www.threads.com/@gwj_es');
+    expect(document.head.textContent).not.toContain(
+      'https://www.instagram.com/globalworldjournal/',
+    );
+    expect(document.head.textContent).not.toContain('https://www.threads.com/@globalworldjournal');
+    view.rerender(page('/fr', homeMeta('fr')));
+    expect(document.head.textContent).not.toContain('https://www.instagram.com/gwj_es/');
+    expect(document.head.textContent).not.toContain('https://www.threads.com/@gwj_es');
+    expect(document.head.textContent).toContain('https://www.instagram.com/globalworldjournal/');
+    expect(document.head.textContent).toContain('https://www.threads.com/@globalworldjournal');
+  });
+
   it('keeps the worker nodes on first paint and switches between cards without mixing two articles', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(article)));
     const shell =

@@ -20,9 +20,19 @@ export function telegramChannelFor(language: string): { handle: string; url: str
 export const MENTION_HANDLE = '@gwj';
 export const MENTION_PROFILE_URL = 'https://mention.org/@gwj';
 
-/** The main profiles carry English stories. Other editions link to the same profiles. */
-export const INSTAGRAM_PROFILE_URL = 'https://www.instagram.com/globalworldjournal/';
-export const THREADS_PROFILE_URL = 'https://www.threads.com/@globalworldjournal';
+/** Spanish has its own profiles. French readers share the English edition's links. */
+export function metaProfilesFor(language: string) {
+  const username = language === 'es' ? 'gwj_es' : 'globalworldjournal';
+  return {
+    instagram: `https://www.instagram.com/${username}/`,
+    threads: `https://www.threads.com/@${username}`,
+    username,
+  } as const;
+}
+
+/** Main profile URLs for callers without an edition. */
+export const { instagram: INSTAGRAM_PROFILE_URL, threads: THREADS_PROFILE_URL } =
+  metaProfilesFor('en');
 
 export type SocialSelection = { featured: number; heroImage?: { url: string } | null };
 

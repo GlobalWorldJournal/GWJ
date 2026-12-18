@@ -14,7 +14,7 @@ import {
 } from '../services/articleCardService';
 import type { UploadService } from '../services/uploadService';
 import type { PublishChannel } from './types';
-import { checkPrimaryProfile, INSTAGRAM_GRAPH } from './metaIdentity';
+import { checkEditionProfile, INSTAGRAM_GRAPH } from './metaIdentity';
 
 /** Instagram API with Facebook Login, using the linked Page's token. */
 const GRAPH_API_BASE = INSTAGRAM_GRAPH;
@@ -152,7 +152,9 @@ function buildInstagramChannel(
     servesLanguage: (lang) => lang === language,
     isEnabled: () => Boolean(account),
     checkConnection:
-      language === 'en' ? () => checkPrimaryProfile('instagram', account) : undefined,
+      language === 'en' || language === 'es'
+        ? () => checkEditionProfile('instagram', account, language)
+        : undefined,
     async publish(article, { pending, checkpoint }) {
       if (!account || article.language !== language || article.status !== 'published') {
         if (pending) throw new InstagramError('container', 'cannot resume this delivery');
@@ -263,7 +265,7 @@ export function instagramChannels(
     [
       'es',
       env.INSTAGRAM_ACCOUNT_ID_ES,
-      env.FACEBOOK_PAGE_TOKEN_ES,
+      env.INSTAGRAM_PAGE_TOKEN_ES ?? env.FACEBOOK_PAGE_TOKEN_ES,
       env.INSTAGRAM_DELETE_USER_TOKEN_ES,
     ],
     [
