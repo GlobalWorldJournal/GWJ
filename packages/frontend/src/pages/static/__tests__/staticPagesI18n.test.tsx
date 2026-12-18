@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { screen } from '@testing-library/react';
 import type { Language } from '@gwj/shared-types';
 import type { ReactElement } from 'react';
+import { DEFAULT_SITE_URL } from '../../../worker/seo';
 import { renderPage } from '../../advertise/__tests__/testing';
 import { Podcasts } from '../Podcasts';
 import { ReportContent } from '../ReportContent';
@@ -67,6 +68,16 @@ describe('static pages are translated', () => {
       expect(page?.heading.es).not.toBe(page?.heading.en);
       expect(page?.heading.fr).not.toBe(page?.heading.en);
     }
+  });
+
+  it.each([
+    ['en', '/feed.xml'],
+    ['es', '/es/feed.xml'],
+    ['fr', '/fr/feed.xml'],
+  ] as const)('shows a copyable %s edition RSS address matching its link', (lang, path) => {
+    renderPage(<RssFeeds />, lang);
+    const url = `${DEFAULT_SITE_URL}${path}`;
+    expect(screen.getByRole('link', { name: url })).toHaveAttribute('href', url);
   });
 
   it('ReportContent form labels and submit button are translated', () => {

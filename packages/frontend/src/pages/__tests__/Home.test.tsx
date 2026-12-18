@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LanguageProvider } from '../../lib/i18n';
 import { LanguageSwitcher } from '../../components/LanguageSwitcher';
 import { useActiveLocale } from '../../lib/locale';
-import { Home, isFresh, sortForHome } from '../Home';
+import { Home, isFresh, sortForHome, spaceHeadlines } from '../Home';
 
 function makeArticle(overrides: Partial<Article> = {}): Article {
   return {
@@ -113,6 +113,72 @@ describe('sortForHome', () => {
     sortForHome(original);
 
     expect(original.map((a) => a.id)).toEqual(['first', 'second']);
+  });
+});
+
+describe('spaceHeadlines', () => {
+  const now = Date.parse('2026-06-23T16:00:00Z');
+  const lead = makeArticle({
+    id: 'lead',
+    featured: 1,
+    title: 'Micron shares fall as Bank of Japan raises rates',
+    tags: ['Micron', 'Bank of Japan'],
+  });
+  const followup = makeArticle({
+    id: 'followup',
+    title: 'Micron shares fall as investors weigh AI demand',
+    tags: ['Micron', 'AI'],
+  });
+  const court = makeArticle({ id: 'court', title: 'Court sets a date for hearings' });
+  const vote = makeArticle({ id: 'vote', title: 'Senators approve new budget', featured: 2 });
+  const film = makeArticle({
+    id: 'film',
+    title: 'New film studio opens in Perth',
+    tags: ['Perth'],
+  });
+  const group = [lead, court, followup, vote];
+
+  it('moves a clear repeat to the first brief and retains every story in the edition', () => {
+    const bank = makeArticle({ id: 'bank', title: 'Japan raises rates', tags: ['Bank of Japan'] });
+    const original = [...group, bank, film];
+    expect(spaceHeadlines(original, now)).toEqual([lead, court, vote, film, followup, bank]);
+    expect(original).toEqual([...group, bank, film]);
+  });
+
+  it('preserves regional priorities and distinct events even with very similar wording', () => {
+    const batet = makeArticle({
+      language: 'es',
+      title: 'Albert Batet renuncia a su escaño en el Parlament de Cataluña',
+      tags: ['Albert Batet', 'Parlament'],
+    });
+    const puigdemont = makeArticle({
+      language: 'es',
+      title: 'Carles Puigdemont renuncia a su escaño en el Parlament de Cataluña',
+      tags: ['Carles Puigdemont', 'Parlament'],
+    });
+    const local = [
+      batet,
+      puigdemont,
+      ...[court, vote, film].map((story) =>
+        makeArticle({
+          ...story,
+          language: 'es',
+        }),
+      ),
+    ];
+    expect(spaceHeadlines(local, now)).toEqual(local);
+    const ranked = [lead, court, { ...followup, featured: 1 }, vote, film];
+    expect(spaceHeadlines(ranked, now)).toEqual(ranked);
+  });
+
+  it('does not pull in a stale brief or another edition when no replacement qualifies', () => {
+    const scarce = [
+      ...group,
+      makeArticle({ ...film, publishedAt: '2026-06-22T09:00:00Z' }),
+      makeArticle({ ...film, language: 'fr' }),
+    ];
+    expect(spaceHeadlines(scarce, now)).toEqual(scarce);
+    expect(spaceHeadlines(group, now)).toEqual(group);
   });
 });
 

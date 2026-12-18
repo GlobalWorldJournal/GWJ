@@ -1,5 +1,7 @@
 import type { Language } from '@gwj/shared-types';
 import { useLang } from '../../lib/i18n';
+import { readerSiteUrl } from '../../lib/usePageMeta';
+import { editionUrl } from '../../worker/seo';
 
 interface RssCopy {
   title: string;
@@ -7,7 +9,7 @@ interface RssCopy {
   howHeading: string;
   how: string;
   mainHeading: string;
-  allArticles: string;
+  editionLabel: string;
   sectionsHeading: string;
   sections: string;
 }
@@ -23,10 +25,10 @@ const COPY: Record<Language, RssCopy> = {
     howHeading: 'How to use it',
     how: 'Copy the feed address below and paste it into any feed reader. The reader will pull in our latest headlines, summaries, and links back to the full articles on globalworldjournal.com.',
     mainHeading: 'Main feed',
-    allArticles: 'All articles:',
+    editionLabel: 'English edition:',
     sectionsHeading: 'Per-section feeds',
     sections:
-      'Dedicated feeds for World, Business, Markets, Tech, Politics, Opinion, and Arts are planned, so you will be able to follow only the sections you care about. Until then, the main feed covers everything we publish.',
+      'Dedicated feeds for World, Business, Markets, Tech, Politics, Opinion, and Arts are planned, so you will be able to follow only the sections you care about. Until then, the main feed covers every section of this edition.',
   },
   es: {
     title: 'Canales RSS',
@@ -35,10 +37,10 @@ const COPY: Record<Language, RssCopy> = {
     howHeading: 'Cómo usarlo',
     how: 'Copie la dirección del canal que aparece abajo y péguela en cualquier lector de canales. El lector mostrará nuestros últimos titulares, resúmenes y enlaces a los artículos completos en globalworldjournal.com.',
     mainHeading: 'Canal principal',
-    allArticles: 'Todos los artículos:',
+    editionLabel: 'Edición en español:',
     sectionsHeading: 'Canales por sección',
     sections:
-      'Está previsto ofrecer canales específicos para Mundo, Negocios, Mercados, Tecnología, Política, Opinión y Artes, para que pueda seguir solo las secciones que le interesan. Hasta entonces, el canal principal incluye todo lo que publicamos.',
+      'Está previsto ofrecer canales específicos para Mundo, Negocios, Mercados, Tecnología, Política, Opinión y Cultura, para que pueda seguir solo las secciones que le interesan. Hasta entonces, el canal principal incluye todas las secciones de esta edición.',
   },
   fr: {
     title: 'Flux RSS',
@@ -47,16 +49,17 @@ const COPY: Record<Language, RssCopy> = {
     howHeading: 'Comment l’utiliser',
     how: 'Copiez l’adresse du flux ci-dessous et collez-la dans n’importe quel lecteur de flux. Le lecteur récupérera nos derniers titres, résumés et liens vers les articles complets sur globalworldjournal.com.',
     mainHeading: 'Flux principal',
-    allArticles: 'Tous les articles :',
+    editionLabel: 'Édition française :',
     sectionsHeading: 'Flux par rubrique',
     sections:
-      'Des flux dédiés à Monde, Économie, Marchés, Tech, Politique, Opinion et Arts sont prévus, afin que vous puissiez ne suivre que les rubriques qui vous intéressent. D’ici là, le flux principal couvre tout ce que nous publions.',
+      'Des flux dédiés à Monde, Affaires, Marchés, Tech, Politique, Opinion et Arts sont prévus, afin que vous puissiez ne suivre que les rubriques qui vous intéressent. D’ici là, le flux principal couvre toutes les rubriques de cette édition.',
   },
 };
 
 export function RssFeeds() {
   const { lang } = useLang();
   const copy = COPY[lang];
+  const feedUrl = editionUrl(readerSiteUrl(), lang, FEED_PATH);
   return (
     <div className="mx-auto max-w-3xl">
       <header className="mb-8 border-b-3 border-ink pb-4">
@@ -72,9 +75,9 @@ export function RssFeeds() {
         <h2 className="headline text-2xl text-ink">{copy.mainHeading}</h2>
         <ul className="list-disc pl-5 flex flex-col gap-1">
           <li>
-            {copy.allArticles}{' '}
-            <a href={FEED_PATH} className="text-accent hover:underline">
-              {FEED_PATH}
+            {copy.editionLabel}{' '}
+            <a href={feedUrl} className="wrap-anywhere text-accent hover:underline">
+              {feedUrl}
             </a>
           </li>
         </ul>

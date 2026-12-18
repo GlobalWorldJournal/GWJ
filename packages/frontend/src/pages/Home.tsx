@@ -66,6 +66,64 @@ export function sortForHome(articles: Article[]): Article[] {
   );
 }
 
+const OPENING_SIZE = 4;
+const BRIEF_COUNT = 5;
+const RECENT_NEWS_MS = 24 * 60 * 60 * 1000;
+const MATCHING_WORDS = 4;
+
+function headlineWords(title: string): string[] {
+  return title.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+}
+
+function repeatsHeadline(a: Article, b: Article): boolean {
+  if (a.category !== b.category || a.language !== b.language) return false;
+  const left = headlineWords(a.title);
+  const right = headlineWords(b.title);
+  if (left.length && left.join(' ') === right.join(' ')) return true;
+  // A similar predicate about two different people is still two separate stories.
+  const subject = a.tags[0];
+  if (!subject || subject !== b.tags[0]) return false;
+  const topic = headlineWords(subject);
+  const count = Math.max(MATCHING_WORDS, topic.length + 2);
+  const start = left.slice(0, count);
+  return (
+    start.length === count &&
+    start.every((word, i) => word === right[i]) &&
+    topic.length > 0 &&
+    topic.every((word) => start.includes(word))
+  );
+}
+
+/** At most one unranked repeat moves into the first brief. Keep the lead and
+ * all ranked opening stories in place. Sections and chronological feeds use
+ * their own, unchanged ordering. */
+export function spaceHeadlines(news: Article[], now: number): Article[] {
+  const opening = news.slice(0, OPENING_SIZE);
+  const repeat = opening.find(
+    (story, index) =>
+      story.featured === 0 &&
+      opening.slice(0, index).some((other) => repeatsHeadline(story, other)),
+  );
+  if (!repeat) return news;
+  const briefs = news.slice(OPENING_SIZE, OPENING_SIZE + BRIEF_COUNT);
+  const replacement = briefs.find((story) => {
+    if (story.language !== repeat.language || now - publicationTime(story) > RECENT_NEWS_MS) {
+      return false;
+    }
+    const topic = story.tags[0];
+    return !opening.some(
+      (other) => repeatsHeadline(story, other) || (topic && other.tags.includes(topic)),
+    );
+  });
+  if (!replacement) return news;
+  return [
+    ...opening.filter((story) => story !== repeat),
+    replacement,
+    repeat,
+    ...news.slice(OPENING_SIZE).filter((story) => story !== replacement),
+  ];
+}
+
 /** A section's sparse old stories read as a neglected paper, not "more of the best":
  * a rail or band only shows what's genuinely current, even if that means showing
  * fewer than its usual count, or nothing at all. */
@@ -95,16 +153,20 @@ export function Home() {
 
   const now = Date.now();
   const opinion = all.filter((a) => a.category === 'Opinion' && isFresh(a, now));
-  const news = all.filter((a) => a.category !== 'Opinion');
+  const news = spaceHeadlines(
+    all.filter((a) => a.category !== 'Opinion'),
+    now,
+  );
 
   const lead = news[0] ?? all[0];
   if (!lead) {
     return <StatusMessage title={t('noStories')} />;
   }
   const rest = news.filter((a) => a.id !== lead.id);
-  const leftStack = rest.slice(0, 3);
-  const briefs = rest.slice(3, 8); // "What's News": the next stories as one-line briefs
-  const leadBullets = rest.slice(8, 12);
+  const stackSize = OPENING_SIZE - 1;
+  const leftStack = rest.slice(0, stackSize);
+  const briefs = rest.slice(stackSize, stackSize + BRIEF_COUNT);
+  const leadBullets = rest.slice(stackSize + BRIEF_COUNT, 12);
   const centerMore = rest.slice(12, 16); // fills the center column below the lead
   // The most read stories, topped up with current ones only (like every rail).
   const mostPopular = mostPopularRail(
