@@ -7,6 +7,7 @@ import { LanguageProvider } from '../../lib/i18n';
 import { NotFound } from '../../pages/NotFound';
 import { Byline } from '../Byline';
 import { Footer } from '../Footer';
+import { Masthead } from '../Masthead';
 import { SectionNav } from '../SectionNav';
 import { WhatsNews } from '../WhatsNews';
 
@@ -48,8 +49,14 @@ describe('reader chrome that used to be English-only', () => {
     expect(screen.getByText(/Tous droits réservés\./)).toBeTruthy();
   });
 
-  it('the section nav names the home link, the language picker and the mega-menu topics', () => {
-    renderIn('es', <SectionNav />);
+  it('the reader names the home link, the language picker and the mega-menu topics', () => {
+    renderIn(
+      'es',
+      <>
+        <Masthead isFrontPage />
+        <SectionNav compact />
+      </>,
+    );
     expect(screen.getByRole('link', { name: 'The Global World Journal — inicio' })).toBeTruthy();
     expect(screen.getByRole('combobox', { name: 'Idioma' })).toBeTruthy();
     fireEvent.mouseEnter(screen.getByRole('link', { name: 'Tecnología' }).closest('li') as Element);

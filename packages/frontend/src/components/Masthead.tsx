@@ -1,36 +1,44 @@
-import { CATEGORIES, DEFAULT_LANGUAGE, LANGUAGE_NAMES } from '@gwj/shared-types';
+import type { Ref } from 'react';
+import { formatDateline } from '../lib/format';
 import { useLang } from '../lib/i18n';
 import { LocaleLink } from '../lib/locale';
-import { categoryLabel } from '../lib/dictionary';
-import { formatDateline } from '../lib/format';
+import { useNewsletterAccepting } from '../lib/useNewsletterAccepting';
+import { LanguageSwitcher } from './LanguageSwitcher';
+import { Wordmark } from './Wordmark';
 
-/** Centered serif masthead with dateline and a double rule beneath it. */
-export function Masthead({ isFrontPage }: { isFrontPage: boolean }) {
-  const { lang } = useLang();
-  const Wordmark = isFrontPage ? 'h1' : 'p';
-  const sections = CATEGORIES.map((category) => categoryLabel(category, lang)).join(' · ');
-  // English is the default/primary edition and needs no label of its own, the
-  // way a paper's home edition goes unmarked while its other editions (WSJ
-  // Europe, WSJ Asia, ...) carry one — es/fr do, by their own native name.
-  const edition = lang === DEFAULT_LANGUAGE ? null : LANGUAGE_NAMES[lang];
+interface MastheadProps {
+  isFrontPage: boolean;
+  ref?: Ref<HTMLElement>;
+}
+
+/** The masthead scrolls away. Only SectionNav owns the section links. */
+export function Masthead({ isFrontPage, ref }: MastheadProps) {
+  const { lang, t } = useLang();
+  const newsletterOpen = useNewsletterAccepting();
+  const Heading = isFrontPage ? 'h1' : 'p';
+  const date = new Date();
 
   return (
-    <header className="border-b border-ink bg-paper">
-      <div className="mx-auto max-w-6xl px-4 pt-4 pb-2 text-center">
-        <p className="label text-[0.625rem] text-muted">{formatDateline(new Date(), lang)}</p>
-        <LocaleLink to="/" className="mt-1 inline-block">
-          <Wordmark className="headline text-4xl font-black tracking-tight text-ink sm:text-5xl md:text-6xl">
-            The Global World Journal
-            {edition ? (
-              <span className="label ml-2 align-super text-[0.625rem] font-normal tracking-[0.1em] text-accent sm:text-[0.6875rem]">
-                {edition.toUpperCase()}
-              </span>
-            ) : null}
-          </Wordmark>
-        </LocaleLink>
-        <p className="label mt-1 text-[0.625rem] tracking-[0.18em] text-muted">{sections}</p>
+    <header ref={ref} className="mx-auto w-full max-w-6xl bg-paper px-4 pt-2 sm:pt-3">
+      <div className="flex items-center justify-between gap-3 font-label text-xs text-ink sm:text-[0.8125rem]">
+        <time dateTime={date.toISOString()}>{formatDateline(date, lang)}</time>
+        <div className="flex shrink-0 items-center gap-5">
+          {newsletterOpen ? (
+            <LocaleLink
+              to="/newsletters"
+              className="hidden font-semibold text-accent underline-offset-4 hover:underline lg:inline"
+            >
+              {t('newsletterNavLink')}
+            </LocaleLink>
+          ) : null}
+          <LanguageSwitcher />
+        </div>
       </div>
-      <div className="rule-double mx-auto max-w-6xl" />
+      <Heading className="border-b border-ink pt-2 pb-4 sm:pt-4 sm:pb-6">
+        <LocaleLink to="/" className="mx-auto block w-full sm:w-[88%]">
+          <Wordmark priority />
+        </LocaleLink>
+      </Heading>
     </header>
   );
 }

@@ -93,9 +93,6 @@ interface IdentityBaseInput {
   summary: string;
   url: string;
   iconUrl: string;
-  imageUrl: string;
-  iconMediaType: string;
-  imageMediaType: string;
   language?: Language;
   authorName?: string;
 }
@@ -122,9 +119,9 @@ function buildIdentity(input: IdentityBaseInput): ActorIdentity {
     summary: input.summary,
     url: input.url,
     iconUrl: input.iconUrl,
-    imageUrl: input.imageUrl,
-    iconMediaType: input.iconMediaType,
-    imageMediaType: input.imageMediaType,
+    imageUrl: `${origin}/brand/banner.png`,
+    iconMediaType: 'image/png',
+    imageMediaType: 'image/png',
     language: input.language,
     authorName: input.authorName,
   };
@@ -146,10 +143,7 @@ function buildEditionIdentity(domain: string, language: Language, username: stri
     name: BRAND_NAME,
     summary: EDITION_SUMMARY[language],
     url: origin,
-    iconUrl: `${origin}/favicon.png`,
-    imageUrl: `${origin}/logo-icon.svg`,
-    iconMediaType: 'image/png',
-    imageMediaType: 'image/svg+xml',
+    iconUrl: `${origin}/brand/avatar.png`,
     language,
   });
 }
@@ -168,9 +162,6 @@ function buildWriterIdentity(domain: string, cdnBaseUrl: string, writer: Writer)
     // Keep the existing HYPHENATED web slug for the public author page URL.
     url: `${origin}/author/${authorSlug(writer.name)}`,
     iconUrl: cdnUrl(cdnBaseUrl, writerAvatarPath(writer.name)),
-    imageUrl: `${origin}/logo-icon.svg`,
-    iconMediaType: 'image/png',
-    imageMediaType: 'image/svg+xml',
     authorName: writer.name,
   });
 }

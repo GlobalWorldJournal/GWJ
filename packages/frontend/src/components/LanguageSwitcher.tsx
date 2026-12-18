@@ -1,4 +1,4 @@
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   SUPPORTED_LANGUAGES,
@@ -47,29 +47,51 @@ export function LanguageSwitcher({ className }: { className?: string }) {
     enabled: Boolean(slug),
   });
 
+  const target = (next: Language) =>
+    switchTarget(next, location.pathname, location.search + location.hash, article);
+
   return (
-    <label className={`flex items-center ${className ?? ''}`}>
-      <span className="sr-only">{LANGUAGE_NAMES[lang]}</span>
-      <select
-        value={lang}
-        onChange={(event) => {
-          const next = event.target.value;
-          if (!isLanguage(next) || next === lang) {
-            return;
-          }
-          navigate(
-            switchTarget(next, location.pathname, `${location.search}${location.hash}`, article),
-          );
-        }}
-        aria-label={t('language')}
-        className="label cursor-pointer bg-transparent text-[0.75rem] tracking-[0.06em] text-ink transition-colors hover:text-accent"
-      >
-        {SUPPORTED_LANGUAGES.map((code) => (
-          <option key={code} value={code}>
-            {LANGUAGE_NAMES[code]}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className={className}>
+      <nav aria-label={t('language')} className="hidden items-center gap-4 sm:flex">
+        {SUPPORTED_LANGUAGES.map((code) =>
+          code === lang ? (
+            <span key={code} lang={code} aria-current="true" className="font-bold">
+              {LANGUAGE_NAMES[code]}
+            </span>
+          ) : (
+            <Link
+              key={code}
+              to={target(code)}
+              lang={code}
+              hrefLang={code}
+              className="inline-flex min-h-9 items-center underline-offset-4 hover:underline"
+            >
+              {LANGUAGE_NAMES[code]}
+            </Link>
+          ),
+        )}
+      </nav>
+      <label className="flex items-center sm:hidden">
+        <span className="sr-only">{LANGUAGE_NAMES[lang]}</span>
+        <select
+          value={lang}
+          onChange={(event) => {
+            const next = event.target.value;
+            if (!isLanguage(next) || next === lang) {
+              return;
+            }
+            navigate(target(next));
+          }}
+          aria-label={t('language')}
+          className="min-h-11 cursor-pointer bg-paper font-semibold text-ink"
+        >
+          {SUPPORTED_LANGUAGES.map((code) => (
+            <option key={code} value={code} lang={code}>
+              {LANGUAGE_NAMES[code]}
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
   );
 }

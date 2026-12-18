@@ -10,6 +10,7 @@ import { useLang } from '../lib/i18n';
 import { LocaleLink } from '../lib/locale';
 import { categoryLabel } from '../lib/dictionary';
 import { GoogleIcon, MentionIcon, TelegramIcon } from './SocialIcons';
+import { Wordmark } from './Wordmark';
 import { NewsletterSignup } from './NewsletterSignup';
 
 /** A footer link whose visible label comes from a dictionary key. */
@@ -123,13 +124,10 @@ export function Footer() {
           ))}
         </div>
 
-        <div className="mt-10 flex flex-col gap-2 border-t border-rule pt-6 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-5">
-            <LocaleLink
-              to="/"
-              className="headline text-2xl text-ink transition-colors hover:text-accent"
-            >
-              The Global World Journal
+        <div className="mt-10 flex flex-col gap-2 border-t border-rule pt-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
+            <LocaleLink to="/" className="block w-full max-w-sm">
+              <Wordmark />
             </LocaleLink>
             <ul className="flex items-center gap-3">
               {socialLinks(lang).map(({ href, labelKey, Icon }) => (

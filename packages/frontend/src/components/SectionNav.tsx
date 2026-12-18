@@ -1,164 +1,187 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { CATEGORIES, categorySlug, type Category } from '@gwj/shared-types';
 import { useLang } from '../lib/i18n';
 import { LocaleLink, LocaleNavLink } from '../lib/locale';
 import { categoryLabel, subtopics } from '../lib/dictionary';
-import { LanguageSwitcher } from './LanguageSwitcher';
 import { SearchIcon } from './SearchIcon';
 import { useNewsletterAccepting } from '../lib/useNewsletterAccepting';
 
-const NAV_LINK_BASE = 'label text-[0.75rem] tracking-[0.06em] transition-colors hover:text-accent';
+const LINK =
+  'flex min-h-11 items-center font-label text-sm font-bold transition-colors hover:text-accent';
+const PANEL =
+  'absolute inset-x-0 top-full max-h-[calc(100dvh-3.125rem)] overflow-y-auto border-b border-ink bg-paper shadow-lg';
 
 function activeClass(isActive: boolean): string {
   return isActive ? 'text-accent' : 'text-ink';
 }
 
-/** Section navigation: 7 categories + a search icon. Desktop hover mega-menu; mobile drawer. */
-export function SectionNav() {
+/** Reset disclosures on every navigation, including back/forward and query-only changes. */
+export function SectionNav({ compact = false }: { compact?: boolean }) {
+  const location = useLocation();
+  return <SectionMenu key={location.key} compact={compact} />;
+}
+
+function SectionMenu({ compact }: { compact: boolean }) {
   const { lang, t } = useLang();
   const newsletterOpen = useNewsletterAccepting();
-  const [open, setOpen] = useState(false);
-  const [hovered, setHovered] = useState<Category | null>(null);
+  const [expanded, setExpanded] = useState<Category | 'drawer' | null>(null);
+  const drawerOpen = expanded === 'drawer';
+  const navRef = useRef<HTMLElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
+  const topicRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!expanded) return;
+    function dismissOutside(event: PointerEvent) {
+      if (event.target instanceof Node && !navRef.current?.contains(event.target))
+        setExpanded(null);
+    }
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      // Hover can open a panel without keyboard focus. Never steal focus from the page.
+      if (navRef.current?.contains(document.activeElement)) {
+        (drawerOpen ? toggleRef : topicRef).current?.focus();
+      }
+      setExpanded(null);
+    }
+    // A mobile drawer and a desktop topics panel share a list, but not their controls.
+    const desktop = window.matchMedia?.('(min-width: 64rem)');
+    const reset = () => setExpanded(null);
+    desktop?.addEventListener('change', reset);
+    document.addEventListener('pointerdown', dismissOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      desktop?.removeEventListener('change', reset);
+      document.removeEventListener('pointerdown', dismissOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [expanded, drawerOpen]);
 
   return (
     <nav
-      className="sticky top-0 z-20 border-b border-ink bg-paper"
-      onMouseLeave={() => setHovered(null)}
-      onKeyDown={(event) => {
-        if (event.key !== 'Escape') return;
-        setHovered(null);
-        if (open) {
-          setOpen(false);
-          toggleRef.current?.focus();
-        }
+      ref={navRef}
+      aria-label={t('sections')}
+      className="sticky top-0 z-20 bg-paper"
+      onMouseLeave={(event) => {
+        if (!drawerOpen && !event.currentTarget.contains(document.activeElement)) setExpanded(null);
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setExpanded(null);
       }}
     >
-      <div className="relative mx-auto flex max-w-6xl items-center justify-between px-4 py-2">
-        <div className="flex items-center gap-4">
+      <div className="mx-auto max-w-6xl px-4">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center">
           <button
             ref={toggleRef}
             type="button"
-            className="label text-[0.75rem] text-ink md:hidden"
-            aria-expanded={open}
+            className="col-start-1 row-start-1 min-h-11 justify-self-start font-label text-sm font-bold text-ink lg:hidden"
+            aria-expanded={drawerOpen}
             aria-controls="section-drawer"
-            onClick={() => setOpen((value) => !value)}
+            onClick={() => setExpanded(drawerOpen ? null : 'drawer')}
           >
-            {open ? t('close') : t('sections')}
+            {drawerOpen ? t('close') : t('sections')}
           </button>
 
-          {/* Compact GWJ logo / monogram — the wordmark is "The Global World Journal".
-              Centered on mobile (absolute centering), static next to the section
-              links on desktop. */}
-          <LocaleLink
-            to="/"
-            aria-label={t('homeLink')}
-            className="headline absolute left-1/2 -translate-x-1/2 text-lg font-black tracking-tight text-ink md:static md:translate-x-0"
-          >
-            GWJ
-          </LocaleLink>
-
-          <ul className="hidden items-center gap-5 md:flex">
-            {CATEGORIES.map((category) => (
-              <li key={category} onMouseEnter={() => setHovered(category)}>
-                <LocaleNavLink
-                  to={`/${categorySlug(category)}`}
-                  className={({ isActive }) =>
-                    `${NAV_LINK_BASE} ${activeClass(isActive || hovered === category)}`
-                  }
-                >
-                  {categoryLabel(category, lang)}
-                </LocaleNavLink>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <div className="flex items-center gap-4" onMouseEnter={() => setHovered(null)}>
-          {newsletterOpen ? (
+          {compact ? (
             <LocaleLink
-              to="/newsletters"
-              className="label hidden text-[0.75rem] tracking-[0.06em] text-accent transition-colors hover:text-ink md:inline"
+              to="/"
+              aria-label={t('homeLink')}
+              onMouseEnter={() => {
+                if (!drawerOpen) setExpanded(null);
+              }}
+              className="col-start-2 row-start-1 flex min-h-11 items-center justify-self-center lg:col-start-1 lg:justify-self-start"
             >
-              {t('newsletterNavLink')}
+              <img src="/brand/gwj.svg" width={491} height={310} alt="" className="h-7 w-auto" />
             </LocaleLink>
           ) : null}
-          <LanguageSwitcher />
-          <LocaleNavLink
-            to="/search"
-            aria-label={t('search')}
-            title={t('search')}
-            className={({ isActive }) =>
-              `inline-flex items-center p-1 transition-colors hover:text-accent ${activeClass(isActive)}`
-            }
+
+          <ul
+            id="section-drawer"
+            className={`${drawerOpen ? 'flex' : 'hidden'} ${PANEL} flex-col px-4 lg:static lg:col-start-2 lg:row-start-1 lg:flex lg:max-h-none lg:flex-row lg:gap-9 lg:overflow-visible lg:border-0 lg:px-0 lg:shadow-none xl:gap-12`}
           >
-            <SearchIcon className="h-[1.125rem] w-[1.125rem]" />
-          </LocaleNavLink>
-        </div>
-      </div>
-
-      {/* Desktop hover mega-menu */}
-      {hovered ? (
-        <div className="absolute inset-x-0 top-full hidden border-b border-ink bg-paper shadow-[0_12px_24px_rgba(0,0,0,0.08)] md:block">
-          <div className="mx-auto max-w-6xl px-4 py-6">
-            <div className="mb-3 flex items-baseline justify-between border-b border-rule pb-2">
-              <LocaleLink
-                to={`/${categorySlug(hovered)}`}
-                className="headline text-2xl text-ink transition-colors hover:text-accent"
-              >
-                {categoryLabel(hovered, lang)}
-              </LocaleLink>
-              <LocaleLink
-                to={`/${categorySlug(hovered)}`}
-                className="label text-[0.6875rem] text-accent transition-colors hover:text-ink"
-              >
-                {t('allOf', { x: categoryLabel(hovered, lang) })}
-              </LocaleLink>
-            </div>
-            <ul className="grid grid-cols-2 gap-x-8 gap-y-2 sm:grid-cols-3 lg:grid-cols-4">
-              {subtopics(hovered, lang).map((topic) => (
-                <li key={topic}>
-                  <LocaleLink
-                    to={`/search?q=${encodeURIComponent(topic)}`}
-                    className="font-body text-[0.95rem] text-ink transition-colors hover:text-accent"
+            {CATEGORIES.map((category) => {
+              const label = categoryLabel(category, lang);
+              const showTopics = expanded === category;
+              const path = `/${categorySlug(category)}`;
+              return (
+                <li
+                  key={category}
+                  className="border-b border-rule-soft last:border-b-0 lg:flex lg:items-center lg:border-0"
+                  onMouseEnter={() => {
+                    if (!drawerOpen && !window.matchMedia?.('(hover: none)').matches) {
+                      setExpanded(category);
+                    }
+                  }}
+                  onBlur={(event) => {
+                    if (showTopics && !event.currentTarget.contains(event.relatedTarget))
+                      setExpanded(null);
+                  }}
+                >
+                  <LocaleNavLink
+                    to={path}
+                    className={({ isActive }) => `${LINK} ${activeClass(isActive || showTopics)}`}
                   >
-                    {topic}
-                  </LocaleLink>
+                    {label}
+                  </LocaleNavLink>
+                  <button
+                    ref={showTopics ? topicRef : null}
+                    type="button"
+                    aria-label={`${t('topics')} · ${label}`}
+                    aria-expanded={showTopics}
+                    className="-mr-6 hidden h-10 w-6 items-center justify-center text-ink opacity-0 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100 lg:flex"
+                    onClick={() => setExpanded(showTopics ? null : category)}
+                  >
+                    <span aria-hidden="true" className="size-1.5 rotate-45 border-r border-b" />
+                  </button>
+                  {showTopics ? (
+                    <div className={`${PANEL} hidden lg:block`}>
+                      <div className="mx-auto max-w-6xl px-4 py-5">
+                        <LocaleLink to={path} className="headline text-xl hover:text-accent">
+                          {t('allOf', { x: label })}
+                        </LocaleLink>
+                        <ul className="mt-3 grid grid-cols-4 gap-x-8 gap-y-2 border-t border-rule pt-3">
+                          {subtopics(category, lang).map((topic) => (
+                            <li key={topic}>
+                              <LocaleLink
+                                to={`/search?q=${encodeURIComponent(topic)}`}
+                                className="text-base hover:text-accent"
+                              >
+                                {topic}
+                              </LocaleLink>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  ) : null}
                 </li>
-              ))}
-            </ul>
-          </div>
-        </div>
-      ) : null}
-
-      {open ? (
-        <div id="section-drawer" className="border-t border-rule md:hidden">
-          <ul className="mx-auto flex max-w-6xl flex-col px-4 py-2">
-            {CATEGORIES.map((category) => (
-              <li key={category} className="border-b border-rule-soft last:border-b-0">
-                <LocaleLink
-                  to={`/${categorySlug(category)}`}
-                  className={`${NAV_LINK_BASE} block py-3 text-ink`}
-                  onClick={() => setOpen(false)}
-                >
-                  {categoryLabel(category, lang)}
-                </LocaleLink>
-              </li>
-            ))}
+              );
+            })}
             {newsletterOpen ? (
-              <li className="border-b border-rule-soft last:border-b-0">
-                <LocaleLink
-                  to="/newsletters"
-                  className={`${NAV_LINK_BASE} block py-3 text-accent`}
-                  onClick={() => setOpen(false)}
-                >
+              <li className="lg:hidden">
+                <LocaleLink to="/newsletters" className={`${LINK} text-accent`}>
                   {t('newsletterNavLink')}
                 </LocaleLink>
               </li>
             ) : null}
           </ul>
+          <LocaleNavLink
+            to="/search"
+            aria-label={t('search')}
+            title={t('search')}
+            onMouseEnter={() => {
+              if (!drawerOpen) setExpanded(null);
+            }}
+            className={({ isActive }) =>
+              `col-start-3 row-start-1 flex size-11 items-center justify-center justify-self-end transition-colors hover:text-accent ${activeClass(isActive)}`
+            }
+          >
+            <SearchIcon className="size-[1.125rem]" />
+          </LocaleNavLink>
         </div>
-      ) : null}
+        <div className="h-1.5 border-t-2 border-b border-ink" />
+      </div>
     </nav>
   );
 }

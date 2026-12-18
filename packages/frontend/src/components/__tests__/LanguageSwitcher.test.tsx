@@ -52,6 +52,15 @@ function renderOnSpanishArticle() {
 }
 
 describe('LanguageSwitcher on an article', () => {
+  it('links to the published translation and never exposes draft slugs', () => {
+    renderOnSpanishArticle();
+    expect(screen.getByRole('link', { name: 'English' })).toHaveAttribute(
+      'href',
+      '/article/hello-world',
+    );
+    expect(screen.getByRole('link', { name: 'Français' })).toHaveAttribute('href', '/fr');
+  });
+
   it('goes to the same story in the edition that has it', () => {
     renderOnSpanishArticle();
     fireEvent.change(screen.getByRole('combobox', { name: 'Idioma' }), {

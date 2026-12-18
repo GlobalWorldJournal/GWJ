@@ -37,11 +37,14 @@ const SIDE_MARGIN = 72;
 const BOTTOM_MARGIN = 88;
 const CONTENT_WIDTH = CARD_WIDTH - SIDE_MARGIN * 2;
 
-const BRAND_LABEL = 'GLOBAL WORLD JOURNAL';
+const BRAND_LABEL = 'THE GLOBAL WORLD JOURNAL';
 const BRAND_FONT_SIZE = 26;
-const BRAND_ICON_HEIGHT = 36;
+const BRAND_ICON_WIDTH = 76;
+const BRAND_ICON_HEIGHT = 48;
 const BRAND_ICON_GAP = 14;
 const BRAND_TO_HEADLINE_GAP = 28;
+const BRAND_CAP_HEIGHT = BRAND_FONT_SIZE * 0.75;
+const SCRIM_FADE_HEIGHT = 300;
 
 /** Headline font sizes tried largest-first until the wrapped text fits within {@link MAX_HEADLINE_LINES}. */
 const HEADLINE_FONT_SIZES = [72, 64, 56, 48, 42] as const;
@@ -144,18 +147,12 @@ function layoutHeadline(headline: string): HeadlineLayout {
   return { lines: kept, fontSizePx };
 }
 
-/** The brand mark's own viewBox dimensions (`packages/backend/assets/brand/logo-mark.svg`). */
-const BRAND_MARK_VIEWBOX = { width: 276.75, height: 123.750003 };
+let brandMark: string | undefined;
 
-let brandMarkInner: string | null = null;
-
-/** The brand mark's inner SVG markup (no outer `<svg>` tag), recolored to white for use over a photo. */
-function loadBrandMarkInner(): string {
-  if (brandMarkInner) return brandMarkInner;
-  const raw = readFileSync(join(ASSETS_DIR, 'brand', 'logo-mark.svg'), 'utf8');
-  const inner = raw.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '');
-  brandMarkInner = inner.replaceAll('#191919', '#ffffff');
-  return brandMarkInner;
+/** Embed the original white monogram, preserving its own viewBox and aspect ratio. */
+function loadBrandMark(): string {
+  brandMark ??= readFileSync(join(ASSETS_DIR, 'brand', 'logo-mark.svg')).toString('base64');
+  return brandMark;
 }
 
 /** Build the full overlay SVG (scrim + brand lockup + wrapped headline) as a {@link CARD_WIDTH}x{@link CARD_HEIGHT} layer. */
@@ -165,8 +162,12 @@ function buildOverlaySvg(headline: string): string {
   const headlineBlockHeight = lines.length * lineHeight;
   const headlineBottomY = CARD_HEIGHT - BOTTOM_MARGIN;
   const headlineTopY = headlineBottomY - headlineBlockHeight;
-  const brandRowY = headlineTopY - BRAND_TO_HEADLINE_GAP;
-  const scrimTopY = Math.min(CARD_HEIGHT * 0.45, brandRowY - BRAND_ICON_HEIGHT - 48);
+  const brandTopY = headlineTopY - BRAND_TO_HEADLINE_GAP - BRAND_ICON_HEIGHT;
+  const brandTextX = SIDE_MARGIN + BRAND_ICON_WIDTH + BRAND_ICON_GAP;
+  const brandBaseline = brandTopY + (BRAND_ICON_HEIGHT + BRAND_CAP_HEIGHT) / 2;
+  // Reach full text contrast by the monogram, even for a five-line headline on a white photo.
+  const scrimTopY = brandTopY - SCRIM_FADE_HEIGHT;
+  const brandStop = SCRIM_FADE_HEIGHT / (CARD_HEIGHT - scrimTopY);
 
   const headlineTspans = lines
     .map((line, i) => {
@@ -177,27 +178,17 @@ function buildOverlaySvg(headline: string): string {
     })
     .join('');
 
-  const brandIconScale = BRAND_ICON_HEIGHT / BRAND_MARK_VIEWBOX.height;
-  const brandIconWidth = BRAND_MARK_VIEWBOX.width * brandIconScale;
-  const brandTextX = SIDE_MARGIN + brandIconWidth + BRAND_ICON_GAP;
-  // Nudges the icon's top up from the text baseline so its visual center
-  // roughly lines up with the all-caps label next to it (tuned against real
-  // renders, see verification).
-  const brandIconTopY = brandRowY - BRAND_ICON_HEIGHT * 0.78;
-
-  return `<svg width="${CARD_WIDTH}" height="${CARD_HEIGHT}" xmlns="http://www.w3.org/2000/svg">
+  return `<svg width="${CARD_WIDTH}" height="${CARD_HEIGHT}" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
   <defs>
     <linearGradient id="scrim" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#000000" stop-opacity="0" />
-      <stop offset="55%" stop-color="#000000" stop-opacity="0.55" />
+      <stop offset="${brandStop}" stop-color="#000000" stop-opacity="0.64" />
       <stop offset="100%" stop-color="#000000" stop-opacity="0.92" />
     </linearGradient>
   </defs>
   <rect x="0" y="${scrimTopY}" width="${CARD_WIDTH}" height="${CARD_HEIGHT - scrimTopY}" fill="url(#scrim)" />
-  <g transform="translate(${SIDE_MARGIN}, ${brandIconTopY}) scale(${brandIconScale})">
-    ${loadBrandMarkInner()}
-  </g>
-  <text x="${brandTextX}" y="${brandRowY}" font-family="${BRAND_FONT}" font-weight="700" font-size="${BRAND_FONT_SIZE}" letter-spacing="2" fill="#ffffff">${escapeXml(BRAND_LABEL)}</text>
+  <image x="${SIDE_MARGIN}" y="${brandTopY}" width="${BRAND_ICON_WIDTH}" height="${BRAND_ICON_HEIGHT}" xlink:href="data:image/svg+xml;base64,${loadBrandMark()}" />
+  <text x="${brandTextX}" y="${brandBaseline}" font-family="${BRAND_FONT}" font-weight="700" font-size="${BRAND_FONT_SIZE}" letter-spacing="2" fill="#ffffff">${escapeXml(BRAND_LABEL)}</text>
   <text x="${SIDE_MARGIN}" y="${headlineTopY + fontSizePx}" font-family="${HEADLINE_FONT}" font-weight="800" font-size="${fontSizePx}" fill="#ffffff">${headlineTspans}</text>
 </svg>`;
 }

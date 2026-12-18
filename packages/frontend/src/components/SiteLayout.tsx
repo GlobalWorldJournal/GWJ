@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { useLang } from '../lib/i18n';
 import { staticMeta } from '../lib/pageMeta';
@@ -13,6 +14,21 @@ export function SiteLayout() {
   const { pathname } = useLocation();
   const path = stripLocale(pathname);
   const isFrontPage = path === '/';
+  const masthead = useRef<HTMLElement>(null);
+  const [compact, setCompact] = useState(false);
+
+  // Follow the real masthead height across locales, zoom and restored scroll positions.
+  useEffect(() => {
+    const header = masthead.current;
+    if (!header || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver((entries) => {
+      const entry = entries.at(-1);
+      if (entry) setCompact(!entry.isIntersecting && entry.boundingClientRect.bottom <= 0);
+    });
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, []);
+
   // Footer pages (About, Terms, Advertise…) are static copy: one place names them all.
   usePageMeta(staticMeta(path.replace(/\/$/, ''), lang));
 
@@ -26,12 +42,12 @@ export function SiteLayout() {
       </a>
       {/* The wordmark is the page's <h1> only on a front page; elsewhere the
           story or section title is, and the wordmark is a link. */}
-      <Masthead isFrontPage={isFrontPage} />
-      <SectionNav />
+      <Masthead ref={masthead} isFrontPage={isFrontPage} />
+      <SectionNav compact={compact} />
       <main
         id="main"
         tabIndex={-1}
-        className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 outline-none"
+        className="mx-auto w-full max-w-6xl flex-1 scroll-mt-14 px-4 py-6 outline-none"
       >
         <Outlet />
       </main>
