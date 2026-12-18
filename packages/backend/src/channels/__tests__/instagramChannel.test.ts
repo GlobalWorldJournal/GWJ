@@ -4,7 +4,7 @@ import type { Env } from '../../env';
 import { InstagramError, instagramChannels } from '../instagramChannel';
 
 const CDN = 'https://cdn.example.test';
-const CARD = `${CDN}/social-cards/card.jpg`;
+const CARD = `${CDN}/articles/social-cards/card.jpg`;
 const PHOTO = `${CDN}/articles/bridge.jpg`;
 const GRAPH = 'https://graph.facebook.com/v26.0';
 const story = {
@@ -80,7 +80,7 @@ describe('instagramChannels', () => {
       jpeg,
       'instagram-card.jpg',
       'image/jpeg',
-      'social-cards/',
+      'articles/social-cards/',
     );
     expect(context.checkpoint.mock.calls).toEqual([[state], [{ ...state, submitted: true }]]);
     expect(

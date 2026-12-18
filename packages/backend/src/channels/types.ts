@@ -1,3 +1,4 @@
+import type { ConnectionState } from './metaIdentity';
 import type { Article, Language, SocialSelection } from '@gwj/shared-types';
 
 /** The distribution platforms the paper fans articles out to. */
@@ -53,6 +54,8 @@ export interface PublishChannel {
   servesLanguage(language: Language): boolean;
   /** Whether this channel is active in the current process (config/credentials present). */
   isEnabled(): boolean;
+  /** Read-only verification for channels bound to a known publication identity. */
+  checkConnection?(): Promise<ConnectionState>;
   /** Publication selection never restricts withdrawals of previous posts. */
   shouldPublish?(story: SocialSelection): boolean;
   /**

@@ -65,15 +65,18 @@ const validArticle = () => ({
 beforeAll(async () => {
   testDb = await useTestDatabase();
   const env = setTestEnv();
-  app = createApp(env, {
-    uploadService: fakeUploadService,
-    // Every remote image "download" serves a valid PNG from a public address.
-    remoteImage: {
-      fetch: async () =>
-        new Response(validPngBuffer(), { status: 200, headers: { 'content-type': 'image/png' } }),
-      resolveDns: async () => [{ address: '93.184.216.34', family: 4 }],
+  app = createApp(
+    { ...env, INSTAGRAM_ACCOUNT_ID: undefined, THREADS_ENABLED: false },
+    {
+      uploadService: fakeUploadService,
+      // Every remote image "download" serves a valid PNG from a public address.
+      remoteImage: {
+        fetch: async () =>
+          new Response(validPngBuffer(), { status: 200, headers: { 'content-type': 'image/png' } }),
+        resolveDns: async () => [{ address: '93.184.216.34', family: 4 }],
+      },
     },
-  });
+  );
 });
 
 beforeEach(async () => {
@@ -191,6 +194,17 @@ describe('GWJ API', () => {
   it('POST /api/admin/articles without a token returns 401', async () => {
     const res = await request(app).post('/api/admin/articles').send(validArticle());
     expect(res.status).toBe(401);
+  });
+
+  it('reports missing account connections only to an authenticated administrator', async () => {
+    const path = '/api/admin/social/status';
+    await request(app).get(path).expect(401);
+    const response = await request(app)
+      .get(path)
+      .set('authorization', `Bearer ${await loginToken()}`)
+      .expect('Cache-Control', 'no-store')
+      .expect(200);
+    expect(response.body).toEqual({ instagram: 'missing_credentials', threads: 'disabled' });
   });
 
   it('renders a private JPEG for a saved draft without publishing it', async () => {

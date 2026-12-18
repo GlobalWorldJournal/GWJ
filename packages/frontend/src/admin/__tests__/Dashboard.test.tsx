@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -75,6 +75,48 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('Dashboard social accounts', () => {
+  it('only checks on request, authenticates a GET and never equates verification with posting', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ instagram: 'verified', threads: 'disabled' }))
+      .mockResolvedValueOnce(
+        Response.json({ instagram: 'wrong_account', threads: 'missing_credentials' }),
+      )
+      .mockResolvedValueOnce(Response.json({ instagram: 'unverified', threads: 'verified' }))
+      .mockResolvedValueOnce(Response.json({ instagram: 'invalid', threads: 'verified' }));
+    vi.stubGlobal('fetch', fetch);
+    renderAt('/admin');
+    await screen.findByText('A Story');
+    expect(fetch).not.toHaveBeenCalled();
+    const check = screen.getByRole('button', { name: 'Check Instagram and Threads' });
+    fireEvent.click(check);
+    await screen.findByText(/Account identity verified/);
+    expect(screen.getByText(/Publishing disabled/)).toBeInTheDocument();
+    expect(screen.getByText(/sends no posts/)).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/admin\/social\/status$/),
+      expect.objectContaining({
+        method: 'GET',
+        headers: { Authorization: 'Bearer jwt' },
+      }),
+    );
+    fireEvent.click(check);
+    await screen.findByText(/Different account connected/);
+    expect(screen.getByText(/Missing credentials/)).toBeInTheDocument();
+    fireEvent.click(check);
+    await screen.findByText(/Could not verify identity/);
+    fireEvent.click(check);
+    await screen.findByText(/Account check failed/);
+    expect(screen.queryByText(/Account identity verified/)).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+});
+
 describe('Dashboard filters', () => {
   it('reads its filters from the URL (ignoring unknown values) and pages through results', async () => {
     renderAt('/admin?status=draft&language=es&category=Nope&q=budget&page=2');
@@ -120,6 +162,7 @@ describe('Dashboard filters', () => {
     );
     await screen.findByText('A Story');
     expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Check Instagram and Threads' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'People' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Agent Tokens' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Account' })).toBeInTheDocument();

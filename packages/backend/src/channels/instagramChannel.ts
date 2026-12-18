@@ -7,12 +7,17 @@ import {
 } from '@gwj/shared-types';
 import { z } from 'zod';
 import type { Env } from '../env';
-import { publicCardUrl, renderArticleCard } from '../services/articleCardService';
+import {
+  publicCardUrl,
+  renderArticleCard,
+  SOCIAL_CARD_PREFIX,
+} from '../services/articleCardService';
 import type { UploadService } from '../services/uploadService';
 import type { PublishChannel } from './types';
+import { checkPrimaryProfile, INSTAGRAM_GRAPH } from './metaIdentity';
 
 /** Instagram API with Facebook Login, using the linked Page's token. */
-const GRAPH_API_BASE = 'https://graph.facebook.com/v26.0';
+const GRAPH_API_BASE = INSTAGRAM_GRAPH;
 const INSTAGRAM_TIMEOUT_MS = 10_000;
 const CAPTION_LIMIT = 2_200;
 const ALT_TEXT_LIMIT = 1_000;
@@ -146,6 +151,8 @@ function buildInstagramChannel(
     shouldPublish: isFeaturedWithPhoto,
     servesLanguage: (lang) => lang === language,
     isEnabled: () => Boolean(account),
+    checkConnection:
+      language === 'en' ? () => checkPrimaryProfile('instagram', account) : undefined,
     async publish(article, { pending, checkpoint }) {
       if (!account || article.language !== language || article.status !== 'published') {
         if (pending) throw new InstagramError('container', 'cannot resume this delivery');
@@ -172,7 +179,7 @@ function buildInstagramChannel(
             card,
             'instagram-card.jpg',
             'image/jpeg',
-            'social-cards/',
+            SOCIAL_CARD_PREFIX,
           );
           imageUrl = publicCardUrl(stored.url, env.CDN_BASE_URL);
         } catch {
@@ -247,7 +254,12 @@ export function instagramChannels(
   render = renderArticleCard,
 ): PublishChannel[] {
   const editions = [
-    ['en', env.INSTAGRAM_ACCOUNT_ID, env.FACEBOOK_PAGE_TOKEN, env.INSTAGRAM_DELETE_USER_TOKEN],
+    [
+      'en',
+      env.INSTAGRAM_ACCOUNT_ID,
+      env.INSTAGRAM_PAGE_TOKEN ?? env.FACEBOOK_PAGE_TOKEN,
+      env.INSTAGRAM_DELETE_USER_TOKEN,
+    ],
     [
       'es',
       env.INSTAGRAM_ACCOUNT_ID_ES,
