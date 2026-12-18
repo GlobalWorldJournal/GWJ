@@ -85,17 +85,17 @@ const FOOTER_LINK_CLASS =
   'font-body text-[0.85rem] text-ink-soft transition-colors hover:text-accent';
 
 /** WSJ-style multi-column footer: link groups + wordmark + copyright. */
-export function Footer() {
+export function Footer({ showSignup = true }: { showSignup?: boolean }) {
   const { lang, t } = useLang();
 
   return (
-    <footer className="mt-16 border-t-3 border-ink bg-paper">
-      <div className="mx-auto max-w-6xl px-4 py-10">
-        <NewsletterSignup className="mb-10 border-b border-rule pb-10" />
-        <div className="grid grid-cols-2 gap-8 sm:grid-cols-3 lg:grid-cols-5">
+    <footer className="mx-auto w-full max-w-6xl bg-paper px-4 wrap-anywhere">
+      <div className="border-t-3 border-ink py-6">
+        {showSignup ? <NewsletterSignup className="mb-5 border-b border-rule pb-5" /> : null}
+        <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-5 lg:gap-x-8">
           <div>
-            <h3 className="label mb-3 text-[0.6875rem] font-bold text-ink">{t('sectionsTitle')}</h3>
-            <ul className="flex flex-col gap-2">
+            <h3 className="label mb-2 text-[0.6875rem] font-bold text-ink">{t('sectionsTitle')}</h3>
+            <ul className="flex flex-col gap-2 text-sm leading-5 sm:gap-1.5">
               {CATEGORIES.map((category) => (
                 <li key={category}>
                   <LocaleLink to={`/${categorySlug(category)}`} className={FOOTER_LINK_CLASS}>
@@ -108,10 +108,10 @@ export function Footer() {
 
           {COLUMNS.map((column) => (
             <div key={column.titleKey}>
-              <h3 className="label mb-3 text-[0.6875rem] font-bold text-ink">
+              <h3 className="label mb-2 text-[0.6875rem] font-bold text-ink">
                 {t(column.titleKey)}
               </h3>
-              <ul className="flex flex-col gap-2">
+              <ul className="flex flex-col gap-2 text-sm leading-5 sm:gap-1.5">
                 {column.links.map((link) => (
                   <li key={link.labelKey}>
                     <LocaleLink to={link.to} className={FOOTER_LINK_CLASS}>
@@ -124,12 +124,12 @@ export function Footer() {
           ))}
         </div>
 
-        <div className="mt-10 flex flex-col gap-2 border-t border-rule pt-6 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
-            <LocaleLink to="/" className="block w-full max-w-sm">
+        <div className="mt-6 flex flex-col gap-3 border-t border-rule pt-5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-5">
+            <LocaleLink to="/" className="block w-full max-w-sm sm:w-80">
               <Wordmark />
             </LocaleLink>
-            <ul className="flex items-center gap-3">
+            <ul className="flex shrink-0 items-center gap-3">
               {socialLinks(lang).map(({ href, labelKey, Icon }) => (
                 <li key={href}>
                   <a

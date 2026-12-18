@@ -28,14 +28,14 @@ export function useEditionArticles(lang: Language) {
 /** Grey placeholder with the real module's footprint, so the rail never jumps. */
 function PopularSkeleton() {
   return (
-    <div className="animate-pulse" aria-hidden>
-      <div className="mb-3 border-t-3 border-ink pt-2">
+    <div className="motion-safe:animate-pulse" aria-hidden>
+      <div className="mb-3">
         <Bar className="h-7 w-32" />
       </div>
       <div className="flex flex-col divide-y divide-rule">
         {POPULAR_RANKS.map((rank) => (
-          <div key={rank} className="flex items-start gap-3 py-3 first:pt-0">
-            <Bar className="h-6 w-4 shrink-0" />
+          <div key={rank} className="flex items-start gap-2 py-3 first:pt-0 last:pb-0">
+            <Bar className="h-6 w-5 shrink-0" />
             <div className="flex flex-1 flex-col gap-2">
               <Bar className="h-4 w-full" />
               <Bar className="h-4 w-2/3" />
@@ -65,13 +65,14 @@ export function SiteRail({ exclude }: { exclude?: string }) {
   );
 
   return (
-    <aside className="mt-12 flex flex-col gap-8 lg:mt-0 lg:border-l lg:border-rule lg:pl-8">
+    <aside className="flex min-w-0 flex-col gap-5 lg:border-l lg:border-rule lg:pl-4">
       {loading ? (
         <PopularSkeleton />
       ) : (
         <MostPopular articles={mostPopular} title={t('mostPopular')} />
       )}
-      <div className="flex flex-col gap-8 lg:sticky lg:top-20">
+      {/* On short displays both blocks scroll normally so the follow link stays reachable. */}
+      <div className="flex flex-col gap-5 lg:top-16 lg:[@media(min-height:45rem)]:sticky">
         <AdSlot variant="mrec" sticky={false} />
         <FollowCard
           href={telegramChannelFor(lang).url}
@@ -100,14 +101,14 @@ function FollowCard({
   href: string;
 }) {
   return (
-    <section className="border border-rule bg-ink/[0.02] p-5 text-center">
+    <section className="border-t border-rule pt-4 text-center">
       <p className="label mb-2 text-[0.625rem] tracking-[0.16em] text-accent">{title}</p>
       <p className="headline text-lg leading-snug text-ink">{line}</p>
       <a
         href={href}
         target="_blank"
         rel="noopener noreferrer"
-        className="label mt-4 inline-block border border-ink bg-ink px-5 py-2 text-[0.6875rem] tracking-[0.12em] text-paper transition-colors hover:bg-accent hover:border-accent"
+        className="label mt-3 inline-block bg-ink px-5 py-2.5 text-[0.6875rem] tracking-[0.12em] text-paper transition-colors hover:bg-accent"
       >
         {ctaLabel}
       </a>

@@ -14,6 +14,12 @@ export function SiteLayout() {
   const { pathname } = useLocation();
   const path = stripLocale(pathname);
   const isFrontPage = path === '/';
+  // Keep only one signup per page and leave confirmation/opt-out flows clear.
+  const showFooterSignup =
+    !isFrontPage &&
+    !path.startsWith('/article/') &&
+    path.replace(/\/$/, '') !== '/newsletters' &&
+    !path.startsWith('/newsletter/');
   const masthead = useRef<HTMLElement>(null);
   const [compact, setCompact] = useState(false);
 
@@ -47,11 +53,11 @@ export function SiteLayout() {
       <main
         id="main"
         tabIndex={-1}
-        className="mx-auto w-full max-w-6xl flex-1 scroll-mt-14 px-4 py-6 outline-none"
+        className="mx-auto w-full max-w-6xl flex-1 scroll-mt-14 px-4 pt-5 pb-7 outline-none"
       >
         <Outlet />
       </main>
-      <Footer />
+      <Footer showSignup={showFooterSignup} />
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { useLang } from '../lib/i18n';
 import { searchMeta } from '../lib/pageMeta';
 import { usePageMeta } from '../lib/usePageMeta';
 import { usePagedArticles } from '../lib/usePagedArticles';
-import { ArticleCard } from '../components/ArticleCard';
+import { StoryList } from '../components/StoryList';
 import { LoadMore } from '../components/LoadMore';
 import { StatusMessage } from '../components/StatusMessage';
 
@@ -39,7 +39,7 @@ export function Search() {
   }
 
   return (
-    <section className="mx-auto max-w-3xl">
+    <section>
       <h1 className="headline mb-4 text-3xl text-ink">{t('search')}</h1>
 
       {/* Keyed by the URL's query: following a topic link while already on this
@@ -55,17 +55,7 @@ export function Search() {
       ) : articles.length === 0 ? (
         <StatusMessage title={t('noResults')} detail={t('noResultsFor', { x: query })} />
       ) : (
-        <div className="flex flex-col divide-y divide-rule">
-          {articles.map((article) => (
-            <div key={article.id} className="py-6 first:pt-0">
-              <ArticleCard
-                article={article}
-                variant="feature"
-                showImage={Boolean(article.heroImage)}
-              />
-            </div>
-          ))}
-        </div>
+        <StoryList articles={articles} showByline />
       )}
       <LoadMore
         hasMore={hasNextPage}
@@ -85,7 +75,7 @@ function SearchForm({ initial, onSubmit }: { initial: string; onSubmit: (query: 
         event.preventDefault();
         onSubmit(draft.trim());
       }}
-      className="mb-8 flex gap-2 border-b-2 border-ink pb-2"
+      className="mb-5 flex items-center gap-2 border-b-2 border-ink pb-1"
     >
       <input
         type="search"
@@ -93,9 +83,9 @@ function SearchForm({ initial, onSubmit }: { initial: string; onSubmit: (query: 
         onChange={(event) => setDraft(event.target.value)}
         placeholder={t('searchPlaceholder')}
         aria-label={t('searchPlaceholder')}
-        className="w-full bg-transparent font-body text-lg text-ink placeholder:text-muted"
+        className="min-h-11 min-w-0 flex-1 bg-transparent font-body text-lg text-ink placeholder:text-muted"
       />
-      <button type="submit" className="label text-[0.75rem] text-accent">
+      <button type="submit" className="label min-h-11 shrink-0 px-1 text-[0.75rem] text-accent">
         {t('search')}
       </button>
     </form>

@@ -36,8 +36,8 @@ function StoryStub({ withImage = false }: { withImage?: boolean }) {
 export function HomeSkeleton() {
   return (
     <div className="motion-safe:animate-pulse" aria-hidden>
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-[17rem_minmax(0,1fr)_18rem]">
-        <div className="flex flex-col gap-3 lg:col-start-2 lg:row-start-1 lg:border-l lg:border-rule lg:pl-6">
+      <section className="front-grid">
+        <div className="flex flex-col gap-3 lg:col-start-2 lg:row-start-1 lg:border-l lg:border-rule lg:pl-4">
           <Bar className="aspect-[3/2] w-full" />
           <Bar className="h-8 w-full" />
           <Bar className="h-8 w-5/6" />
@@ -48,7 +48,7 @@ export function HomeSkeleton() {
             <StoryStub key={i} withImage={i === 0} />
           ))}
         </div>
-        <div className="flex flex-col gap-4 lg:border-l lg:border-rule lg:pl-6">
+        <div className="flex flex-col gap-4 lg:border-l lg:border-rule lg:pl-4">
           <Bar className="h-6 w-24" />
           {slots(4).map((i) => (
             <div key={i} className="flex items-start gap-3">
@@ -58,11 +58,11 @@ export function HomeSkeleton() {
           ))}
         </div>
       </section>
-      <div className="mt-12 flex flex-col gap-10">
+      <div className="mt-6 flex flex-col gap-6">
         {slots(2).map((b) => (
           <div key={b}>
             <Bar className="mb-4 h-7 w-40" />
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 lg:gap-x-8">
               {slots(3).map((i) => (
                 <StoryStub key={i} withImage={i === 0} />
               ))}
@@ -80,7 +80,7 @@ const TEXT_LINES = slots(10);
 /** The section/list heading: a heavy rule under the title, like the real pages. */
 function HeadingStub() {
   return (
-    <div className="mb-6 border-b-3 border-ink pb-2">
+    <div className="mb-5 border-b-2 border-ink pb-2">
       <Bar className="h-9 w-48" />
     </div>
   );
@@ -90,15 +90,34 @@ function HeadingStub() {
  * Story stubs for the section, author, tag and search pages: a card grid
  * (sections) or a vertical list (the others), at the width the real page has.
  */
-export function ListSkeleton({ grid = false }: { grid?: boolean }) {
+export function ListSkeleton({
+  grid = false,
+  heading = true,
+}: {
+  grid?: boolean;
+  heading?: boolean;
+}) {
   return (
     <div className="motion-safe:animate-pulse" aria-hidden>
-      <HeadingStub />
-      <div className={grid ? 'grid grid-cols-1 gap-8 sm:grid-cols-2' : 'flex flex-col gap-6'}>
-        {LIST_ROWS.map((row) => (
-          <StoryStub key={row} withImage={grid || row % 3 === 0} />
-        ))}
-      </div>
+      {heading ? <HeadingStub /> : null}
+      {grid ? (
+        <div className="grid grid-cols-1 gap-10 sm:grid-cols-2 sm:gap-6">
+          {LIST_ROWS.map((row) => (
+            <StoryStub key={row} withImage />
+          ))}
+        </div>
+      ) : (
+        <div className="divide-y divide-rule">
+          {LIST_ROWS.map((row) => (
+            <div key={row} className="flex items-start gap-3 py-4 first:pt-0 last:pb-0">
+              <div className="min-w-0 flex-1">
+                <StoryStub />
+              </div>
+              <Bar className="size-[4.5rem] shrink-0" />
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -123,13 +142,13 @@ export function TextSkeleton() {
 /** Single-article reading-column skeleton. */
 export function ArticleSkeleton() {
   return (
-    <div className="mx-auto max-w-[680px] motion-safe:animate-pulse" aria-hidden>
+    <div className="motion-safe:animate-pulse" aria-hidden>
       <Bar className="h-3 w-20" />
       <Bar className="mt-3 h-9 w-full" />
       <Bar className="mt-2 h-9 w-4/5" />
       <Bar className="mt-4 h-4 w-48" />
-      <Bar className="mt-6 aspect-[3/2] w-full" />
-      <div className="mt-6 flex flex-col gap-3">
+      <Bar className="mt-5 aspect-[3/2] w-full" />
+      <div className="mx-auto mt-5 flex max-w-[680px] flex-col gap-3">
         {slots(8).map((i) => (
           <Bar key={i} className={`h-4 ${i % 4 === 3 ? 'w-2/3' : 'w-full'}`} />
         ))}

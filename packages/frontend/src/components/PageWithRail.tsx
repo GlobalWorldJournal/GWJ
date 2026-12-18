@@ -14,9 +14,13 @@ interface PageWithRailProps {
 /** The reader layout: the page in the main column, the shared rail on its right. */
 export function PageWithRail({ children, exclude, bottom }: PageWithRailProps) {
   return (
-    <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-8">
-      <div className="min-w-0">{children}</div>
-      <SiteRail exclude={exclude} />
+    <div className="mx-auto max-w-3xl wrap-anywhere lg:max-w-none">
+      {/* Leave 300px for the rectangle after the rail's inset and divider.
+          Keep the bottom band outside the grid so it spans both columns. */}
+      <div className="grid grid-cols-1 gap-y-8 lg:grid-cols-[minmax(0,1fr)_calc(301px+1rem)] lg:gap-x-4">
+        <div className="min-w-0">{children}</div>
+        <SiteRail exclude={exclude} />
+      </div>
       {bottom}
     </div>
   );

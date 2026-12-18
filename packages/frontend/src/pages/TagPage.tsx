@@ -3,7 +3,7 @@ import { getArticles } from '../lib/api';
 import { useLang } from '../lib/i18n';
 import { tagMeta } from '../lib/pageMeta';
 import { usePageMeta } from '../lib/usePageMeta';
-import { ArticleCard } from '../components/ArticleCard';
+import { StoryList } from '../components/StoryList';
 import { StatusMessage } from '../components/StatusMessage';
 import { ListSkeleton } from '../components/Skeletons';
 import { NotFound } from './NotFound';
@@ -32,23 +32,13 @@ function TagView({ tag }: { tag: string }) {
 
   return (
     <section>
-      <h1 className="headline mb-6 border-b-3 border-ink pb-2 text-3xl text-ink">
+      <h1 className="headline mb-5 border-b-2 border-ink pb-2 text-3xl text-ink">
         {t('taggedTitle', { x: tag })}
       </h1>
       {articles.length === 0 ? (
         <StatusMessage title={t('noStories')} />
       ) : (
-        <ul className="flex flex-col divide-y divide-rule">
-          {articles.map((article) => (
-            <li key={article.id} className="py-4 first:pt-0">
-              <ArticleCard
-                article={article}
-                variant="list"
-                showImage={Boolean(article.heroImage)}
-              />
-            </li>
-          ))}
-        </ul>
+        <StoryList articles={articles} />
       )}
       <LoadMore
         hasMore={hasNextPage}

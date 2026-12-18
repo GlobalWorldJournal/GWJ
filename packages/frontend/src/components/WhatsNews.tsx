@@ -7,10 +7,7 @@ interface WhatsNewsProps {
   className?: string;
 }
 
-/**
- * "What's News" — a bordered box of one-line briefs in the front page's left column, mirroring WSJ.
- * Heavy top rule, boxed, bulleted brief items.
- */
+/** Front-page briefs share the same left edge and single rule as every other section. */
 export function WhatsNews({ articles, className }: WhatsNewsProps) {
   const { t } = useLang();
   if (articles.length === 0) {
@@ -18,15 +15,13 @@ export function WhatsNews({ articles, className }: WhatsNewsProps) {
   }
 
   return (
-    <aside className={`border border-rule ${className ?? ''}`}>
-      <div className="border-t-3 border-ink px-4 pt-3 pb-2">
-        <h2 className="headline text-2xl text-ink">{t('whatsNews')}</h2>
-      </div>
-      <ul className="flex flex-col px-4 pb-2">
+    <aside className={`border-t-3 border-ink pt-2 ${className ?? ''}`}>
+      <h2 className="headline mb-3 text-2xl text-ink">{t('whatsNews')}</h2>
+      <ul className="flex flex-col divide-y divide-rule">
         {articles.map((article) => (
-          <li key={article.id} className="border-t border-rule py-3">
+          <li key={article.id} className="py-3 first:pt-0 last:pb-0">
             <LocaleLink to={`/article/${article.slug}`} className="group flex gap-2">
-              <span aria-hidden className="mt-[0.15rem] font-bold text-accent">
+              <span aria-hidden className="text-[0.95rem] font-bold leading-snug text-accent">
                 &bull;
               </span>
               <p className="font-body text-[0.95rem] font-semibold leading-snug text-ink transition-colors group-hover:text-accent">

@@ -17,7 +17,7 @@ export function CorrectionsNote({ corrections }: { corrections: readonly Correct
   const { lang, t } = useLang();
   if (corrections.length === 0) return null;
   return (
-    <section className="mt-10 border-t border-rule pt-4" aria-labelledby="corrections-heading">
+    <section className="mt-6 border-t border-rule pt-4" aria-labelledby="corrections-heading">
       <h2 id="corrections-heading" className="label mb-2 text-[0.6875rem] text-ink">
         {t('corrections')}
       </h2>
@@ -40,13 +40,13 @@ export function TopicTags({ tags }: { tags: readonly string[] }) {
   const { t } = useLang();
   if (tags.length === 0) return null;
   return (
-    <nav className="mt-8" aria-label={t('topics')}>
+    <nav className="mt-5" aria-label={t('topics')}>
       <ul className="flex flex-wrap gap-2">
         {tags.map((tag) => (
           <li key={tag}>
             <LocaleLink
               to={`/tag/${encodeURIComponent(tag)}`}
-              className="label inline-block border border-rule px-2 py-1 text-[0.625rem] text-ink-soft transition-colors hover:border-accent hover:text-accent"
+              className="label inline-block max-w-full border border-rule px-2 py-1.5 text-[0.6875rem] text-ink-soft transition-colors hover:border-accent hover:text-accent"
             >
               {tag}
             </LocaleLink>
@@ -101,14 +101,11 @@ export function ShareBar({ title, url }: ShareBarProps) {
   const canShareNatively =
     typeof navigator !== 'undefined' && typeof navigator.share === 'function';
   const iconClass = 'h-[18px] w-[18px] text-ink-soft transition-colors group-hover:text-accent';
-  const linkClass = 'group inline-flex items-center justify-center';
+  const linkClass = 'group inline-flex size-8 items-center justify-center sm:size-10';
 
   return (
-    <nav
-      className="mt-8 flex flex-wrap items-center gap-4 border-y border-rule py-3"
-      aria-label={t('share')}
-    >
-      <span className="label text-[0.6875rem] text-ink">{t('share')}</span>
+    <nav className="flex flex-wrap items-center gap-0.5 sm:gap-1" aria-label={t('share')}>
+      <span className="label mr-1 text-[0.6875rem] text-ink">{t('share')}</span>
       {canShareNatively ? (
         <button
           type="button"
@@ -159,7 +156,7 @@ export function PreferredSourceLink() {
       href={GOOGLE_PREFERRED_SOURCE_URL}
       target="_blank"
       rel="noopener noreferrer"
-      className="group mt-4 inline-flex items-center gap-2 font-body text-[0.9rem] text-ink-soft transition-colors hover:text-accent"
+      className="group inline-flex min-h-10 items-center gap-2 font-body text-[0.9rem] text-ink-soft transition-colors hover:text-accent"
     >
       <GoogleIcon className="h-4 w-4 shrink-0" />
       <span className="underline decoration-rule underline-offset-4 group-hover:decoration-accent">

@@ -10,7 +10,7 @@ import { StatusMessage } from '../components/StatusMessage';
 function BackHome() {
   const { t } = useLang();
   return (
-    <p className="pb-16 text-center">
+    <p className="text-center">
       <LocaleLink
         to="/"
         className="label inline-block border-b-2 border-accent pb-1 text-[0.75rem] text-accent"
@@ -86,7 +86,7 @@ export function NewsletterUnsubscribe() {
     );
   }
   return (
-    <div className="py-20 text-center">
+    <div className="py-6 text-center sm:py-8">
       <h1 className="headline text-2xl text-ink">{t('newsletterUnsubscribeTitle')}</h1>
       <p className="mt-2 text-muted">{t('newsletterUnsubscribeDetail')}</p>
       <button

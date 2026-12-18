@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   CATEGORIES,
@@ -107,40 +107,39 @@ export function Home() {
     <div>
       {/* Put the lead first in reading order. Both desktop rails span the
           headline and the continuation, leaving the centre column intact. */}
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-[17rem_minmax(0,1fr)_18rem] lg:grid-rows-[auto_1fr] lg:gap-y-0">
-        <div className="lg:col-start-2 lg:row-start-1 lg:border-l lg:border-rule lg:pl-6">
+      <section className="front-grid wrap-anywhere lg:grid-rows-[auto_1fr]">
+        <div className="lg:col-start-2 lg:row-start-1 lg:border-l lg:border-rule lg:pl-4">
           <ArticleCard article={lead} variant="lead" showImage showDeck showByline priority />
         </div>
 
-        {/* LEFT — mixed stack: a feature with photo, text headlines, then the
-            "What's News" briefs box (varied card types like WSJ). */}
-        <div className="flex flex-col divide-y divide-rule lg:col-start-1 lg:row-span-2 lg:row-start-1">
-          {leftStack.map((article, i) => (
-            <div key={article.id} className="py-4 first:pt-0">
-              <ArticleCard
-                article={article}
-                variant="feature"
-                showImage={i === 0 && Boolean(article.heroImage)}
-                showDeck={i === 0}
-                showByline={false}
-              />
-            </div>
-          ))}
-          <div className="py-4">
-            <WhatsNews articles={briefs} />
+        {/* Rules between stories belong to the stack. The briefs own their heading rule. */}
+        <div className="flex min-w-0 flex-col gap-5 lg:col-start-1 lg:row-span-2 lg:row-start-1">
+          <div className="flex flex-col divide-y divide-rule empty:hidden">
+            {leftStack.map((article, i) => (
+              <div key={article.id} className="py-3 first:pt-0 last:pb-0">
+                <ArticleCard
+                  article={article}
+                  variant="feature"
+                  showImage={i === 0 && Boolean(article.heroImage)}
+                  showDeck={i === 0}
+                  showByline={false}
+                />
+              </div>
+            ))}
           </div>
-          <AdSlot variant="inline" className="pt-5" />
+          <WhatsNews articles={briefs} />
+          <AdSlot variant="inline" />
         </div>
 
         {/* The next stories follow the briefs on small screens. */}
-        <div className="max-lg:empty:hidden lg:col-start-2 lg:row-start-2 lg:border-l lg:border-rule lg:pl-6">
+        <div className="max-lg:empty:hidden lg:col-start-2 lg:row-start-2 lg:border-l lg:border-rule lg:pl-4">
           {leadBullets.length > 0 ? (
-            <ul className="mt-4 flex flex-col divide-y divide-rule border-t border-rule">
+            <ul className="flex flex-col divide-y divide-rule border-t border-rule lg:mt-4">
               {leadBullets.map((article) => (
-                <li key={article.id} className="py-2.5">
+                <li key={article.id} className="py-2.5 last:pb-0">
                   <LocaleLink
                     to={`/article/${article.slug}`}
-                    className="group flex items-start gap-2 font-body text-[0.95rem] font-semibold leading-snug text-ink transition-colors hover:text-accent"
+                    className="group flex flex-col items-start gap-1 sm:flex-row sm:gap-2 font-body text-[0.95rem] font-semibold leading-snug text-ink transition-colors hover:text-accent"
                   >
                     {/* Fixed width, not just shrink-0: a kicker's own text length
                         ("Tech" vs. "Commentary") otherwise pushes each row's title
@@ -148,8 +147,8 @@ export function Home() {
                         alignment. Wide enough that real kickers ("Commentary",
                         "World Cup", ~10-11 chars) fit on one line; a longer one
                         still wraps onto a second rather than being cut off. */}
-                    <span className="label w-28 shrink-0 text-[0.6875rem] font-bold wrap-anywhere text-accent">
-                      {article.kicker}
+                    <span className="label sm:w-28 shrink-0 text-[0.6875rem] font-bold wrap-anywhere text-accent">
+                      {article.kicker?.trim() || categoryLabel(article.category, lang)}
                     </span>
                     <span>{article.title}</span>
                   </LocaleLink>
@@ -158,12 +157,13 @@ export function Home() {
             </ul>
           ) : null}
           {centerMore.length > 0 ? (
-            <div className="mt-6 grid grid-cols-1 gap-6 border-t border-rule pt-6 sm:grid-cols-2">
+            <div className="mt-4 grid grid-cols-1 gap-5 border-t border-rule pt-4 sm:grid-cols-2">
               {centerMore.map((article) => (
                 <ArticleCard
                   key={article.id}
                   article={article}
                   variant="standard"
+                  showDeck={false}
                   showImage={Boolean(article.heroImage)}
                   showByline={false}
                 />
@@ -173,14 +173,14 @@ export function Home() {
         </div>
 
         {/* RIGHT — Opinion rail + Most Popular + ad (fills the column) */}
-        <div className="flex flex-col gap-8 lg:col-start-3 lg:row-span-2 lg:row-start-1 lg:border-l lg:border-rule lg:pl-6">
+        <div className="flex min-w-0 flex-col gap-5 lg:col-start-3 lg:row-span-2 lg:row-start-1 lg:border-l lg:border-rule lg:pl-4">
           <OpinionRail articles={opinion} title={t('opinion')} />
           <MostPopular articles={mostPopular} title={t('mostPopular')} />
           <AdSlot variant="mrec" sticky />
         </div>
       </section>
 
-      <NewsletterSignup className="mt-10 border-y border-ink py-6" />
+      <NewsletterSignup className="mt-6 border-t border-ink pt-5" />
 
       {/* SECTION BANDS — load more on scroll, like WSJ's front page */}
       <SectionBands articles={all} lang={lang} t={t} />
@@ -228,25 +228,26 @@ function SectionBands({
     return () => observer.disconnect();
   }, [visible, sections.length]);
 
+  if (sections.length === 0) return null;
+
   return (
-    <div className="mt-12 flex flex-col gap-10">
+    <div className="relative flex flex-col gap-6 [&:has(section)]:mt-6">
       {sections.slice(0, visible).map((category, idx) => {
         const inCategory = fresh.filter((a) => a.category === category).slice(0, SECTION_STORIES);
         return (
-          <Fragment key={category}>
-            <CategorySection name={category} fallback={inCategory} lang={lang} t={t} />
-            {/* Bounded wrapper: the leaderboard keeps the sticky property but has
-                no taller container to travel within, so it can't float over the
-                following sections. */}
-            {idx % 2 === 1 ? (
-              <div className="my-2">
-                <AdSlot variant="leaderboard" />
-              </div>
-            ) : null}
-          </Fragment>
+          <CategorySection
+            key={category}
+            name={category}
+            fallback={inCategory}
+            lang={lang}
+            t={t}
+            showAd={idx % 2 === 1}
+          />
         );
       })}
-      {visible < sections.length ? <div ref={sentinelRef} aria-hidden className="h-px" /> : null}
+      {visible < sections.length ? (
+        <div ref={sentinelRef} aria-hidden className="absolute inset-x-0 bottom-0 h-px" />
+      ) : null}
     </div>
   );
 }
@@ -254,13 +255,11 @@ function SectionBands({
 function OpinionRail({ articles, title }: { articles: Article[]; title: string }) {
   if (articles.length === 0) return null;
   return (
-    <section>
-      <div className="mb-3 border-t-3 border-ink pt-2">
-        <h2 className="headline text-2xl text-ink">{title}</h2>
-      </div>
+    <section className="border-t-3 border-ink pt-2 lg:border-t-0 lg:pt-0">
+      <h2 className="headline mb-3 text-2xl text-ink">{title}</h2>
       <ul className="flex flex-col divide-y divide-rule">
         {articles.slice(0, 6).map((article) => (
-          <li key={article.id} className="py-3 first:pt-0">
+          <li key={article.id} className="py-3 first:pt-0 last:pb-0">
             <LocaleLink to={`/article/${article.slug}`} className="group flex items-start gap-3">
               <span
                 aria-hidden
@@ -289,11 +288,13 @@ const SECTION_MIN_STORIES = 3;
 
 function CategorySection({
   name,
+  showAd,
   fallback,
   lang,
   t,
 }: {
   name: Category;
+  showAd: boolean;
   /** What the home feed already holds for this section: shown at once, then replaced by the section's own latest. */
   fallback: Article[];
   lang: Language;
@@ -347,17 +348,20 @@ function CategorySection({
   }));
 
   return (
-    <section>
-      <div className="mb-4 flex items-baseline justify-between border-t-3 border-ink pt-2">
-        <h2 className="headline text-2xl text-ink">{label}</h2>
-        <LocaleLink
-          to={`/${categorySlug(name)}`}
-          className="label text-[0.6875rem] text-accent transition-colors hover:text-ink"
-        >
-          {t('more', { x: label })}
-        </LocaleLink>
-      </div>
-      <BalancedColumns items={items} />
-    </section>
+    <>
+      <section>
+        <div className="mb-4 flex items-baseline justify-between gap-3 border-t-3 border-ink pt-2">
+          <h2 className="headline text-2xl text-ink">{label}</h2>
+          <LocaleLink
+            to={`/${categorySlug(name)}`}
+            className="label text-right text-[0.6875rem] text-accent transition-colors hover:text-ink"
+          >
+            {t('more', { x: label })}
+          </LocaleLink>
+        </div>
+        <BalancedColumns items={items} />
+      </section>
+      {showAd ? <AdSlot variant="leaderboard" sticky={false} /> : null}
+    </>
   );
 }
