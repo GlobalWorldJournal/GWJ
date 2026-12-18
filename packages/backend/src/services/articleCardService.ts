@@ -9,9 +9,9 @@ import sharp from 'sharp';
 import { BadGatewayError, UnprocessableEntityError } from '../errors';
 import { guardedGet, readBodyCapped, RemoteBodyTooLargeError } from '../net/guardedFetch';
 import type { RemoteImageOptions } from './remoteImageService';
-import { generateInstagramCard } from './socialCardService';
+import { generateInstagramCard, type SocialCardOptions } from './socialCardService';
 
-const MAX_INPUT_PIXELS = 32_000_000;
+export const MAX_INPUT_PIXELS = 32_000_000;
 const MAX_HEADLINE_LENGTH = 1024;
 const PHOTO_TIMEOUT_MS = 15_000;
 const ACCEPTED_TYPES: readonly string[] = Object.values(IMAGE_FORMAT_MIME);
@@ -104,12 +104,12 @@ async function loadPhoto(url: string, options: RemoteImageOptions): Promise<Buff
   return photo;
 }
 
-/** Shared by private previews and channel adapters. Never stores or publishes a card. */
-export async function renderArticleCard(
+/** All layouts use the same origin, byte, format, resolution and headline checks. */
+export async function loadArticleArtwork(
   article: Pick<Article, 'title' | 'heroImage'>,
   cdnBaseUrl: string,
   options: RemoteImageOptions = {},
-): Promise<Buffer> {
+): Promise<SocialCardOptions> {
   const headline = article.title.trim();
   if (!headline || headline.length > MAX_HEADLINE_LENGTH) {
     throw new UnprocessableEntityError(
@@ -122,5 +122,14 @@ export async function renderArticleCard(
     cdnAssetUrl(article.heroImage.url, cdnBaseUrl, HERO_PREFIX),
     options,
   );
-  return generateInstagramCard({ photo, headline });
+  return { photo, headline };
+}
+
+/** Shared by private previews and channel adapters. Never stores or publishes a card. */
+export async function renderArticleCard(
+  article: Pick<Article, 'title' | 'heroImage'>,
+  cdnBaseUrl: string,
+  options: RemoteImageOptions = {},
+): Promise<Buffer> {
+  return generateInstagramCard(await loadArticleArtwork(article, cdnBaseUrl, options));
 }

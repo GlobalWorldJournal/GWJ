@@ -6,7 +6,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LanguageProvider } from '../../lib/i18n';
 import { LanguageSwitcher } from '../../components/LanguageSwitcher';
 import { useActiveLocale } from '../../lib/locale';
-import { Home, isFresh, sortForHome, spaceHeadlines } from '../Home';
+import { Home } from '../Home';
+import { isFresh, sortForHome, spaceHeadlines } from '../../lib/homeOrder';
 
 function makeArticle(overrides: Partial<Article> = {}): Article {
   return {

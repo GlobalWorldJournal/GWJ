@@ -211,7 +211,10 @@ function buildTelegramChannel(env: Env, config: TelegramChannelConfig): PublishC
   const { language } = config;
 
   const captionFor = (article: Article): string =>
-    buildCaption(article, articlePublicUrl(env.FEDIVERSE_DOMAIN, language, article.slug));
+    buildCaption(
+      article,
+      `${articlePublicUrl(env.FEDIVERSE_DOMAIN, language, article.slug)}?utm_source=telegram`,
+    );
 
   /** Post an article: a photo with a caption when it has a hero image, else text. */
   const send = async (botToken: string, article: Article): Promise<Record<string, unknown>> => {

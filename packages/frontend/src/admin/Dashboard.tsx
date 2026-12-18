@@ -22,6 +22,7 @@ import {
   type SocialAccountState,
 } from '../lib/api';
 import { useAuth } from './useAuth';
+import { ReaderEngagement } from './ReaderEngagement';
 import { StatusMessage } from '../components/StatusMessage';
 
 const PAGE_SIZE = 25;
@@ -272,6 +273,7 @@ export function Dashboard() {
         </div>
       </header>
 
+      {isAdmin && token ? <ReaderEngagement token={token} /> : null}
       {isAdmin && token ? <SocialStatus token={token} /> : null}
 
       {connectMention.isError ? (

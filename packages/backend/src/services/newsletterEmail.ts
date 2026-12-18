@@ -75,7 +75,8 @@ export interface DigestInput {
 export function renderDigestEmail(input: DigestInput): EmailMessage {
   const { language, articles, domain } = input;
   const copy = NEWSLETTER_COPY[language];
-  const link = (a: Article) => articlePublicUrl(domain, language, a.slug);
+  const link = (a: Article) =>
+    `${articlePublicUrl(domain, language, a.slug)}?utm_source=newsletter`;
   const lead = articles[0];
   const subject = lead ? `${copy.digestName}: ${lead.title}` : copy.digestName;
 

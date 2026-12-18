@@ -12,7 +12,7 @@ const ASSETS_DIR = fileURLToPath(new URL('../../assets', import.meta.url));
 export const CARD_WIDTH = 1080;
 export const CARD_HEIGHT = 1350;
 
-const SIDE_MARGIN = 68;
+export const SIDE_MARGIN = 68;
 const BOTTOM_MARGIN = 102;
 const CONTENT_WIDTH = CARD_WIDTH - SIDE_MARGIN * 2;
 const MARK_WIDTH = 116;
@@ -73,7 +73,25 @@ function renderText(text: string, size: number, width = CONTENT_WIDTH) {
     .toBuffer({ resolveWithObject: true });
 }
 
-async function layoutHeadline(title: string) {
+/** Use the same bundled typography and escaping for category labels and directions. */
+export function renderCardLabel(text: string, size: number) {
+  ensureFontsRegistered();
+  return sharp({
+    text: {
+      text: `<span foreground="#ffffff">${escapeXml(text)}</span>`,
+      font: `Libre Franklin SemiBold ${size}`,
+      fontfile: join(ASSETS_DIR, 'fonts', 'LibreFranklin.ttf'),
+      width: CONTENT_WIDTH,
+      wrap: 'word-char',
+      rgba: true,
+    },
+  })
+    .png()
+    .toBuffer({ resolveWithObject: true });
+}
+
+export async function layoutHeadline(title: string, maxHeight = MAX_TEXT_HEIGHT) {
+  ensureFontsRegistered();
   const normalized = title.replace(/[\p{Cc}\s]+/gu, ' ').trim();
   const characters = Array.from(normalized);
   if (!characters.length) throw new Error('Missing social card headline');
@@ -86,13 +104,13 @@ async function layoutHeadline(title: string) {
   const text = excerpt(360);
   for (const size of [84, 76, 68, 60, 54, 48, 44]) {
     const layer = await renderText(text, size);
-    if (layer.info.height > MAX_TEXT_HEIGHT || layer.info.width > CONTENT_WIDTH) continue;
+    if (layer.info.height > maxHeight || layer.info.width > CONTENT_WIDTH) continue;
     // Balance short final lines without reducing the type size or adding a line.
     if (layer.info.height <= size * 1.5) return layer;
     let best = layer;
     let min = Math.round(CONTENT_WIDTH * 0.64);
     let max = CONTENT_WIDTH;
-    const heightLimit = Math.min(MAX_TEXT_HEIGHT, layer.info.height + size * 0.25);
+    const heightLimit = Math.min(maxHeight, layer.info.height + size * 0.25);
     while (max - min > 32) {
       const width = Math.round((min + max) / 2);
       const candidate = await renderText(text, size, width);
@@ -107,14 +125,14 @@ async function layoutHeadline(title: string) {
   }
   for (const length of [210, 165, 120, 80, 48]) {
     const layer = await renderText(excerpt(length), 44);
-    if (layer.info.height <= MAX_TEXT_HEIGHT && layer.info.width <= CONTENT_WIDTH) return layer;
+    if (layer.info.height <= maxHeight && layer.info.width <= CONTENT_WIDTH) return layer;
   }
   throw new Error('Unable to fit headline on social card');
 }
 
 let mark: Promise<Buffer> | undefined;
 
-function brandMark() {
+export function brandMark() {
   mark ??= sharp(readFileSync(join(ASSETS_DIR, 'brand', 'logo-mark.svg')), { density: 144 })
     .resize(MARK_WIDTH)
     .png()
@@ -159,7 +177,6 @@ export interface SocialCardOptions {
  * Publishing API requires JPEG, unlike the WebP the rest of the site stores.
  */
 export async function generateInstagramCard(options: SocialCardOptions): Promise<Buffer> {
-  ensureFontsRegistered();
   const [title, logo] = await Promise.all([layoutHeadline(options.headline), brandMark()]);
   const top = CARD_HEIGHT - BOTTOM_MARGIN - title.info.height;
   return sharp(options.photo, { limitInputPixels: 32_000_000 })

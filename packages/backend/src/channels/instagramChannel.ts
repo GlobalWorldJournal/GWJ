@@ -5,19 +5,23 @@ import {
   type Language,
 } from '@gwj/shared-types';
 import { z } from 'zod';
+import { instagramFeed } from '../db/repositories/instagramFeedRepository';
 import type { Env } from '../env';
 import {
   publicCardUrl,
   renderArticleCard,
   SOCIAL_CARD_PREFIX,
 } from '../services/articleCardService';
+import { renderArticleStory } from '../services/articleStoryService';
 import type { UploadService } from '../services/uploadService';
+import { channelPostFor } from './channelPosts';
 import type { PublishChannel } from './types';
 import { checkEditionProfile, INSTAGRAM_GRAPH, INSTAGRAM_UNIFIED_GRAPH } from './metaIdentity';
 
 const INSTAGRAM_TIMEOUT_MS = 10_000;
 const CAPTION_LIMIT = 2_200;
 const ALT_TEXT_LIMIT = 1_000;
+const STORY_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
 type Account = {
   accountId: string;
@@ -27,11 +31,14 @@ type Account = {
   deleteGrant?: string;
 };
 type CardStore = Pick<UploadService, 'storeImage'>;
+type RenderImage = (article: Article, cdnBaseUrl: string) => Promise<Buffer>;
+type Destination = 'feed' | 'story';
 const graphId = z.string().regex(/^[1-9]\d*$/);
 const containerSchema = z.object({
   accountId: graphId,
   language: LanguageSchema,
   unifiedLogin: z.literal(true).optional(),
+  story: z.literal(true).optional(),
   containerId: graphId,
   revision: z.string().min(1),
   submitted: z.boolean(),
@@ -47,17 +54,42 @@ export class InstagramError extends Error {
   }
 }
 
-function parseContainer(ref: Record<string, unknown>, account: Account, language: Language) {
+function parseContainer(
+  ref: Record<string, unknown>,
+  account: Account,
+  language: Language,
+  destination: Destination,
+) {
   const result = containerSchema.safeParse(ref);
   if (
     !result.success ||
     result.data.accountId !== account.accountId ||
     (result.data.unifiedLogin === true) !== account.unifiedLogin ||
+    (result.data.story === true) !== (destination === 'story') ||
     result.data.language !== language
   ) {
     throw new InstagramError('container', 'delivery does not match this account and edition');
   }
   return result.data;
+}
+
+/** A Story points readers to the profile link. Wait for that article to actually
+ * be visible there, under a confirmed feed delivery to the same account. */
+async function checkStoryLink(article: Article, account: Account): Promise<void> {
+  const { language } = article;
+  const post = await channelPostFor(article.id, `instagram:${language}`);
+  if (
+    !post ||
+    post.ref._pendingDeliveryId !== undefined ||
+    post.ref.accountId !== account.accountId ||
+    post.ref.language !== language ||
+    post.ref.unifiedLogin !== true ||
+    post.ref.story !== undefined ||
+    !graphId.safeParse(post.ref.mediaId).success ||
+    !(await instagramFeed(language)).data.some((item) => item.slug === article.slug)
+  ) {
+    throw new InstagramError('story', 'article not available in the profile feed');
+  }
 }
 
 function fit(text: string, limit: number): string {
@@ -153,10 +185,12 @@ function buildInstagramChannel(
   language: Language,
   account: Account | undefined,
   upload: CardStore,
-  render: typeof renderArticleCard,
+  render: RenderImage,
+  destination: Destination,
 ): PublishChannel {
+  const isStory = destination === 'story';
   return {
-    name: `instagram:${language}`,
+    name: isStory ? `instagram-story:${language}` : `instagram:${language}`,
     platform: 'instagram',
     usesCheckpoints: true,
     shouldPublish: isFeaturedWithPhoto,
@@ -183,8 +217,9 @@ function buildInstagramChannel(
         accountId,
         language,
         ...(account.unifiedLogin ? { unifiedLogin: true as const } : {}),
+        ...(isStory ? { story: true as const } : {}),
       };
-      let state = pending && parseContainer(pending, account, language);
+      let state = pending && parseContainer(pending, account, language, destination);
       // A timeout may follow a successful POST. IG does not expose the published ID
       // on its container, so never replay an ambiguous request or create a second post.
       if (state?.submitted) {
@@ -195,14 +230,20 @@ function buildInstagramChannel(
       }
       if (!isFeaturedWithPhoto(article)) return;
       if (!checkpoint) throw new InstagramError('media', 'publishing requires a durable outbox');
+      if (isStory) {
+        // Do not turn archive republications or a stale backlog into today's Stories.
+        const first = article.firstPublishedAt ?? article.publishedAt;
+        const age = first ? Date.now() - Date.parse(first) : Number.NaN;
+        if (!Number.isFinite(age) || age < 0 || age >= STORY_LIFETIME_MS) return;
+        await checkStoryLink(article, account);
+      }
       if (!state || state.revision !== article.updatedAt) {
-        const text = cardText(article);
         let imageUrl: string;
         try {
           const card = await render(article, env.CDN_BASE_URL);
           const stored = await upload.storeImage(
             card,
-            'instagram-card.jpg',
+            isStory ? 'instagram-story.jpg' : 'instagram-card.jpg',
             'image/jpeg',
             SOCIAL_CARD_PREFIX,
           );
@@ -212,7 +253,8 @@ function buildInstagramChannel(
         }
         const container = await callGraph(account, 'media', accountId, {
           image_url: imageUrl,
-          ...text,
+          // Captions, alt text and link stickers aren't Story upload fields.
+          ...(isStory ? { media_type: 'STORIES' } : cardText(article)),
         });
         state = {
           ...identity,
@@ -242,23 +284,37 @@ function buildInstagramChannel(
       const published = await callGraph(account, 'media_publish', accountId, {
         creation_id: state.containerId,
       });
-      return { ...identity, mediaId: responseId(published, 'media_publish') };
+      return {
+        ...identity,
+        mediaId: responseId(published, 'media_publish'),
+        ...(isStory ? { publishedAt: new Date().toISOString() } : {}),
+      };
     },
     async retract(ref) {
       // Existing posts recorded before checkpoints only have a mediaId.
       if (
         !account ||
+        (ref.story === true) !== isStory ||
         (ref.accountId !== undefined && ref.accountId !== account.accountId) ||
         (ref.language !== undefined && ref.language !== language)
       ) {
         throw new InstagramError('retract', 'withdrawal requires the original account and edition');
       }
       if (ref._pendingDeliveryId !== undefined) {
-        const state = parseContainer(ref, account, language);
+        const state = parseContainer(ref, account, language, destination);
         if (!state.submitted) return;
         throw new InstagramError('retract', 'missing published ID, reconciliation required');
       }
       const mediaId = responseId({ id: ref.mediaId }, 'retract');
+      // Live Stories use Unified Login, so removal still requires manual action.
+      // An already expired Story needs no remote operation.
+      if (
+        isStory &&
+        typeof ref.publishedAt === 'string' &&
+        Date.now() - Date.parse(ref.publishedAt) >= STORY_LIFETIME_MS
+      ) {
+        return;
+      }
       // Meta supports media deletion only via Facebook Login. Preserve the
       // delivery for manual reconciliation even if the configured login changes.
       if (account.unifiedLogin || ref.unifiedLogin !== undefined) {
@@ -277,11 +333,7 @@ function buildInstagramChannel(
   };
 }
 
-export function instagramChannels(
-  env: Env,
-  upload: CardStore,
-  render = renderArticleCard,
-): PublishChannel[] {
+function instagramAccounts(env: Env) {
   const editions = [
     [
       'en',
@@ -328,6 +380,37 @@ export function instagramChannels(
             deleteGrant: unifiedLogin ? undefined : deleteGrant,
           }
         : undefined;
-    return buildInstagramChannel(env, language, account, upload, render);
+    return { language, account };
   });
+}
+
+export function instagramChannels(
+  env: Env,
+  upload: CardStore,
+  render = renderArticleCard,
+): PublishChannel[] {
+  return instagramAccounts(env).map(({ language, account }) =>
+    buildInstagramChannel(env, language, account, upload, render, 'feed'),
+  );
+}
+
+/** Separate outbox jobs, checkpoints and media IDs. Only the EN and ES newsroom
+ * profiles with their own verified Unified Login grants may publish Stories. */
+export function instagramStoryChannels(
+  env: Env,
+  upload: CardStore,
+  render: RenderImage = renderArticleStory,
+): PublishChannel[] {
+  return instagramAccounts(env)
+    .filter(({ language }) => language === 'en' || language === 'es')
+    .map(({ language, account }) =>
+      buildInstagramChannel(
+        env,
+        language,
+        account?.unifiedLogin ? account : undefined,
+        upload,
+        render,
+        'story',
+      ),
+    );
 }

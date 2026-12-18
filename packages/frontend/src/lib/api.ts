@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import {
+  EngagementReportSchema,
+  type EngagementInput,
+  type EngagementReport,
   DEFAULT_LANGUAGE,
   ActiveAdResponseSchema,
   AdCampaignSchema,
@@ -306,14 +309,19 @@ export function getAdminArticle(token: string, id: string, signal?: AbortSignal)
   return request(`/api/admin/articles/${encodeURIComponent(id)}`, ArticleSchema, { token, signal });
 }
 
+export type SocialCardFormat = 'feed' | 'story' | 'slide-1' | 'slide-2' | 'slide-3';
+
 /** A private JPEG of the last saved article, including drafts. Keep credentials out of image URLs. */
 export async function getArticleCard(
   token: string,
   id: string,
   signal?: AbortSignal,
+  format: SocialCardFormat = 'feed',
+  revision?: string,
 ): Promise<Blob> {
+  const file = format === 'feed' ? 'social-card.jpg' : `social/${format}.jpg`;
   const response = await fetch(
-    buildUrl(`/api/admin/articles/${encodeURIComponent(id)}/social-card.jpg`),
+    buildUrl(`/api/admin/articles/${encodeURIComponent(id)}/${file}`, { revision }),
     {
       headers: { Authorization: `Bearer ${token}`, Accept: 'image/jpeg' },
       cache: 'no-store',
@@ -746,4 +754,30 @@ export function unsubscribeFromNewsletter(token: string): Promise<NewsletterConf
 /** Whether sign-ups are open (email delivery is configured on the backend). */
 export function getNewsletterStatus(signal?: AbortSignal): Promise<NewsletterStatusResponse> {
   return request('/api/newsletter/status', NewsletterStatusResponseSchema, { signal });
+}
+
+/** Drop failed measurements. Retrying after an uncertain response could double-count. */
+export function reportEngagement(articleId: string, { event, source }: EngagementInput): void {
+  const url = buildUrl(`/api/articles/${encodeURIComponent(articleId)}/engagement`);
+  void fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'omit',
+    // The collector verifies the app origin. Never send a path, query or fragment.
+    referrerPolicy: 'origin',
+    keepalive: true,
+    body: JSON.stringify({ event, source }),
+  }).catch(() => undefined);
+}
+
+export function getEngagementReport(
+  token: string,
+  days: number,
+  signal?: AbortSignal,
+): Promise<EngagementReport> {
+  return request('/api/admin/engagement', EngagementReportSchema, {
+    token,
+    params: { days },
+    signal,
+  });
 }

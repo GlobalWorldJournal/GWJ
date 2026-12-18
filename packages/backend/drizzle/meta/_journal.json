@@ -141,6 +141,13 @@
       "when": 1792743841308,
       "tag": "0019_strip_photo_credits",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797622168456,
+      "tag": "0020_engagement_daily",
+      "breakpoints": true
     }
   ]
 }

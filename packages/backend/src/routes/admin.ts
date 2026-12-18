@@ -15,6 +15,7 @@ import {
   CorrectionInputSchema,
   CreateApiTokenInputSchema,
   CreateUserInputSchema,
+  EngagementQuerySchema,
   TakedownActionSchema,
   TakedownListQuerySchema,
   UpdateUserInputSchema,
@@ -29,6 +30,8 @@ import {
   type CorrectionInput,
   type CreateApiTokenInput,
   type CreateUserInput,
+  type EngagementQuery,
+  type EngagementReport,
   type TakedownAction,
   type TakedownListQuery,
   type UpdateUserInput,
@@ -36,7 +39,9 @@ import {
 } from '@gwj/shared-types';
 import { validateImageBuffer, type ValidateImageOptions } from '@gwj/shared-types/image-validation';
 import { adCampaignService } from '../services/adCampaignService';
+import { engagementRows } from '../db/repositories/engagementRepository';
 import { renderArticleCard } from '../services/articleCardService';
+import { renderArticleCarouselSlide, renderArticleStory } from '../services/articleStoryService';
 import { articleService } from '../services/articleService';
 import { takedownService } from '../services/takedownService';
 import { metaProfileStatus } from '../channels/metaIdentity';
@@ -60,7 +65,7 @@ import { actorName } from '../auth/principal';
 import { apiTokenService } from '../services/apiTokenService';
 import { validate } from '../middleware/validate';
 import { requireParam } from '../middleware/params';
-import { BadRequestError, NotFoundError, UnprocessableEntityError } from '../errors';
+import { BadRequestError, ConflictError, NotFoundError, UnprocessableEntityError } from '../errors';
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
@@ -140,6 +145,17 @@ export function createAdminRouter(
   });
   router.use(requireAuth(jwtSecret));
 
+  router.get(
+    '/engagement',
+    requireAdmin(),
+    validate(EngagementQuerySchema, 'query'),
+    async (req: Request, res: Response) => {
+      const { days } = req.validatedQuery as EngagementQuery;
+      const report: EngagementReport = { data: await engagementRows(days) };
+      res.json(report);
+    },
+  );
+
   router.get('/social/status', requireAdmin(), async (_req: Request, res: Response) => {
     res.json(await metaProfileStatus(channels));
   });
@@ -177,13 +193,45 @@ export function createAdminRouter(
     res.json(article);
   });
 
-  router.get('/articles/:id/social-card.jpg', async (req: Request, res: Response) => {
+  async function previewArticle(req: Request) {
     const article = await articleService.getById(requireParam(req, 'id'));
+    if (req.query.revision !== undefined && req.query.revision !== article.updatedAt) {
+      throw new ConflictError(
+        'This story changed. Reload the article before preparing its artwork.',
+      );
+    }
+    return article;
+  }
+
+  router.get('/articles/:id/social-card.jpg', async (req: Request, res: Response) => {
+    const article = await previewArticle(req);
     const card = await renderArticleCard(article, env.CDN_BASE_URL, remoteImage);
     res
       .type('image/jpeg')
       .set('Content-Disposition', `inline; filename="gwj-${article.id}.jpg"`)
       .send(card);
+  });
+
+  // Preview only. A separate path keeps older releases from silently returning a feed card.
+  router.get('/articles/:id/social/:format.jpg', async (req: Request, res: Response) => {
+    const format = requireParam(req, 'format');
+    if (!['story', 'slide-1', 'slide-2', 'slide-3'].includes(format)) {
+      throw new NotFoundError('Unknown social format');
+    }
+    const article = await previewArticle(req);
+    const jpeg =
+      format === 'story'
+        ? await renderArticleStory(article, env.CDN_BASE_URL, remoteImage)
+        : await renderArticleCarouselSlide(
+            article,
+            env.CDN_BASE_URL,
+            format === 'slide-1' ? 1 : format === 'slide-2' ? 2 : 3,
+            remoteImage,
+          );
+    res
+      .type('image/jpeg')
+      .set('Content-Disposition', `inline; filename="gwj-${article.id}-${format}.jpg"`)
+      .send(jpeg);
   });
 
   router.patch(

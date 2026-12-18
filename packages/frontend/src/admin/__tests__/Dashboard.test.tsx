@@ -208,6 +208,7 @@ describe('Dashboard filters', () => {
     await screen.findByText('A Story');
     expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Check Instagram and Threads' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reader engagement' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'People' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Agent Tokens' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Account' })).toBeInTheDocument();

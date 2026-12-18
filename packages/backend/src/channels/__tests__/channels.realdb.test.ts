@@ -566,7 +566,7 @@ describe('telegram channel', () => {
     expect(body.caption).toContain('<b>Markets &lt;Rally&gt; &amp; Climb</b>');
     expect(body.caption).toContain('Stocks surged.');
     expect(body.caption).toContain(
-      '<a href="https://globalworldjournal.com/article/markets-rally-today">Read the full story</a>',
+      '<a href="https://globalworldjournal.com/article/markets-rally-today?utm_source=telegram">Read the full story</a>',
     );
   });
 
@@ -604,7 +604,7 @@ describe('telegram channel', () => {
     const body = JSON.parse(String((init as RequestInit).body));
     expect(body.text).toContain('<b>Markets Rally</b>');
     expect(body.text).toContain(
-      '<a href="https://globalworldjournal.com/article/markets-rally-today">Read the full story</a>',
+      '<a href="https://globalworldjournal.com/article/markets-rally-today?utm_source=telegram">Read the full story</a>',
     );
     expect(body.chat_id).toBe('@GWJOfficial');
     expect(body.photo).toBeUndefined();
@@ -870,11 +870,11 @@ describe('telegram channel — language routing through the outbox', () => {
     const spanish = bodies.find((b) => (b.caption ?? b.text)?.includes('Spanish Story'));
     expect(english?.chat_id).toBe('@GWJOfficial');
     expect(english?.caption ?? english?.text).toContain(
-      '<a href="https://globalworldjournal.com/article/english-story">Read the full story</a>',
+      '<a href="https://globalworldjournal.com/article/english-story?utm_source=telegram">Read the full story</a>',
     );
     expect(spanish?.chat_id).toBe('@gwj_ES');
     expect(spanish?.caption ?? spanish?.text).toContain(
-      '<a href="https://globalworldjournal.com/es/article/spanish-story">Leer la noticia completa</a>',
+      '<a href="https://globalworldjournal.com/es/article/spanish-story?utm_source=telegram">Leer la noticia completa</a>',
     );
   });
 });
@@ -1054,6 +1054,7 @@ describe('Threads delivery through the outbox', () => {
       featured: 1,
       language: 'es',
       title: 'Sube la bolsa',
+      tags: ['Mercados', 'Europa'],
       deck: 'El índice avanza un 2%.',
       heroImage: { ...heroImage, alt: 'El parqué de Madrid' },
     });
@@ -1069,8 +1070,9 @@ describe('Threads delivery through the outbox', () => {
     expect(params.get('media_type')).toBe('IMAGE');
     expect(params.get('image_url')).toBe(card);
     expect(params.get('text')).toBe(
-      `Sube la bolsa\n\nEl índice avanza un 2%.\n\nhttps://${DOMAIN}/es/article/${story.slug}`,
+      `Sube la bolsa\n\nEl índice avanza un 2%.\n\nhttps://${DOMAIN}/es/article/${story.slug}?utm_source=threads`,
     );
+    expect(params.get('topic_tag')).toBe('Mercados');
     expect(params.get('alt_text')).toBe('Sube la bolsa — El parqué de Madrid');
     expect((await channelPostsFor(story.id))[0]?.ref).toEqual({
       accountId: '456',
@@ -1123,7 +1125,9 @@ describe('Threads delivery through the outbox', () => {
     );
     const params = new URLSearchParams(String(fetchSpy.mock.calls[0]?.[1]?.body));
     const text = params.get('text') ?? '';
-    expect(text).toEndWith(`🇫🇷…\n\nhttps://${DOMAIN}/fr/article/markets-rally-today`);
+    expect(text).toEndWith(
+      `🇫🇷…\n\nhttps://${DOMAIN}/fr/article/markets-rally-today?utm_source=threads`,
+    );
     expect(Buffer.byteLength(text)).toBeLessThanOrEqual(500);
     expect(Buffer.byteLength(params.get('alt_text') ?? '')).toBeLessThanOrEqual(1000);
   });
