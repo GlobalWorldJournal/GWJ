@@ -80,6 +80,124 @@ afterEach(() => {
 });
 
 describe('Dashboard social accounts', () => {
+  it('loads delivery history on demand, filters the snapshot and distinguishes expired stories', async () => {
+    const story = {
+      channel: 'instagram-story',
+      language: 'es',
+      title: 'Una noticia',
+      path: '/es/article/una-noticia',
+      status: 'confirmed',
+      createdAt: '2024-12-18T14:00:00.000Z',
+      confirmedAt: '2024-12-18T14:10:02.000Z',
+      nextAttemptAt: null,
+    };
+    const retry = {
+      ...story,
+      title: 'World headline',
+      language: 'en',
+      path: '/article/world-headline',
+      status: 'retrying',
+      confirmedAt: null,
+      nextAttemptAt: '2024-12-18T14:15:00.000Z',
+    };
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          data: [
+            story,
+            retry,
+            { ...retry, channel: 'instagram', status: 'pending' },
+            { ...story, channel: 'instagram' },
+            {
+              ...story,
+              channel: 'threads',
+              status: 'review',
+              confirmedAt: null,
+              title: null,
+              path: null,
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({ data: [] }));
+    vi.stubGlobal('fetch', fetch);
+    renderAt('/admin');
+    await screen.findByText('A Story');
+    expect(fetch).not.toHaveBeenCalled();
+    const toggle = screen.getByRole('button', { name: 'Social deliveries' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    const list = within(await screen.findByRole('region', { name: 'Recent social deliveries' }));
+    await list.findByText('Needs review');
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/admin\/social\/deliveries$/),
+      expect.objectContaining({ method: 'GET', headers: { Authorization: 'Bearer jwt' } }),
+    );
+    expect(list.getByRole('status')).toHaveTextContent(
+      '5 shown · 2 confirmed · 2 pending · 1 for review',
+    );
+    expect(list.getByText('Article unavailable')).toBeInTheDocument();
+    expect(list.getByText(/Retry due/)).toHaveTextContent('18 Dec 2024, 14:15');
+    expect(list.getByText(/^Due/)).toHaveTextContent('18 Dec 2024, 14:15');
+    expect(list.getByText('Confirmed · Over 24h ago')).toBeInTheDocument();
+    expect(list.queryByText(/\blive\b/i)).toBeNull();
+    fireEvent.change(list.getByLabelText('Delivery format'), {
+      target: { value: 'instagram-story' },
+    });
+    expect(list.getAllByRole('listitem')).toHaveLength(2);
+    fireEvent.change(list.getByLabelText('Delivery edition'), { target: { value: 'es' } });
+    expect(list.getAllByRole('listitem')).toHaveLength(1);
+    expect(list.getByText('@gwj_es')).toBeInTheDocument();
+    expect(list.getByRole('link', { name: 'Una noticia' })).toHaveAttribute(
+      'href',
+      '/es/article/una-noticia',
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+    fireEvent.click(list.getByRole('button', { name: 'Refresh deliveries' }));
+    await list.findByText('No recent deliveries match this selection.');
+    expect(fetch).toHaveBeenCalledTimes(2);
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('region', { name: 'Recent social deliveries' })).toBeNull();
+  });
+
+  it('shows a generic error on invalid delivery data or a server failure', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          data: [
+            {
+              channel: 'threads',
+              language: 'es',
+              status: 'confirmed',
+              title: 'Unsafe headline',
+              path: '//external.invalid/article/one',
+              createdAt: '2024-12-18T14:00:00.000Z',
+              confirmedAt: '2024-12-18T14:10:02.000Z',
+              nextAttemptAt: null,
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ error: 'Sensitive provider details' }, { status: 503 }),
+      );
+    vi.stubGlobal('fetch', fetch);
+    renderAt('/admin');
+    await screen.findByText('A Story');
+    fireEvent.click(screen.getByRole('button', { name: 'Social deliveries' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Unable to load deliveries/);
+    expect(screen.queryByText('Unsafe headline')).toBeNull();
+    const refresh = screen.getByRole('button', { name: 'Refresh deliveries' });
+    fireEvent.click(refresh);
+    await waitFor(() => expect(refresh).toBeEnabled());
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/Sensitive provider details/)).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent(/Unable to load deliveries/);
+  });
+
   it('only checks on request, authenticates a GET and never equates verification with posting', async () => {
     const fetch = vi
       .fn()
@@ -208,6 +326,7 @@ describe('Dashboard filters', () => {
     await screen.findByText('A Story');
     expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Check Instagram and Threads' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Social deliveries' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Reader engagement' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'People' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Agent Tokens' })).not.toBeInTheDocument();

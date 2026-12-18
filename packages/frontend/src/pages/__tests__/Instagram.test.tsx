@@ -50,8 +50,30 @@ describe('Instagram profile links', () => {
     const link = await screen.findByRole('link', { name: 'El puerto' });
     expect(link).toHaveAttribute('href', '/es/article/el-puerto');
     expect(screen.getAllByRole('link')).toHaveLength(1);
+    expect(screen.getByText('Leer la noticia')).toBeInTheDocument();
+    expect(screen.getByAltText('Un barco')).toHaveAttribute(
+      'sizes',
+      expect.stringContaining('100vw'),
+    );
     expect(screen.getByAltText('Un barco').getAttribute('srcset')).toContain('small.webp 400w');
     expect(fetch.mock.calls[0]?.[0]).toContain('/api/instagram?language=es');
+  });
+
+  it('leads with the latest link on narrow screens and keeps the remaining pairs in order', async () => {
+    const data = ['first', 'second', 'third'].map((slug) => ({
+      slug,
+      title: slug,
+      category: 'Markets',
+      heroImage: { url: 'https://cdn.example.test/articles/hero.webp', alt: slug },
+    }));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ data })));
+    view('/instagram');
+    const links = await screen.findAllByRole('link');
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(
+      data.map((item) => `/article/${item.slug}`),
+    );
+    expect(links[0]?.closest('li')).toHaveClass('col-span-2', 'sm:col-span-1');
+    expect(links[1]?.closest('li')).not.toHaveClass('col-span-2');
   });
 
   it('sends readers of an empty edition to its own front page without substituting posts', async () => {

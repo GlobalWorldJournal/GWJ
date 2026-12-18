@@ -53,6 +53,7 @@ const EN = {
   shareNative: 'Share…',
   taggedTitle: 'Stories tagged “{x}”',
   more: 'More {x}',
+  relatedCoverage: 'Related coverage',
   moreIn: 'More in {x}',
   moreFrom: 'More from {x}',
   allOf: 'All {x}',
@@ -60,6 +61,7 @@ const EN = {
   loadingError: 'We couldn’t load this page.',
   noStories: 'No stories yet.',
   instagramStories: 'As seen on Instagram',
+  openStory: 'Read the article',
   instagramEmpty: 'We haven’t shared any stories from this edition on Instagram yet.',
   browseEdition: 'Read the English edition',
 
@@ -182,6 +184,7 @@ const ES: Record<DictKey, string> = {
   shareNative: 'Compartir…',
   taggedTitle: 'Noticias sobre «{x}»',
   more: 'Más {x}',
+  relatedCoverage: 'Noticias relacionadas',
   moreIn: 'Más en {x}',
   moreFrom: 'Más de {x}',
   allOf: 'Todo {x}',
@@ -189,6 +192,7 @@ const ES: Record<DictKey, string> = {
   loadingError: 'No pudimos cargar esta página.',
   noStories: 'Aún no hay artículos.',
   instagramStories: 'Lo que viste en Instagram',
+  openStory: 'Leer la noticia',
   instagramEmpty: 'Aún no hemos compartido noticias de esta edición en Instagram.',
   browseEdition: 'Leer la edición en español',
 
@@ -305,6 +309,7 @@ const FR: Record<DictKey, string> = {
   shareNative: 'Partager…',
   taggedTitle: 'Articles sur « {x} »',
   more: 'Plus de {x}',
+  relatedCoverage: 'Sur le même sujet',
   moreIn: 'Plus dans {x}',
   moreFrom: 'Plus de {x}',
   allOf: 'Tout {x}',
@@ -312,6 +317,7 @@ const FR: Record<DictKey, string> = {
   loadingError: 'Impossible de charger cette page.',
   noStories: 'Aucun article pour l’instant.',
   instagramStories: 'Vu sur Instagram',
+  openStory: 'Lire l’article',
   instagramEmpty: 'Nous n’avons pas encore partagé d’articles de cette édition sur Instagram.',
   browseEdition: 'Lire l’édition française',
 

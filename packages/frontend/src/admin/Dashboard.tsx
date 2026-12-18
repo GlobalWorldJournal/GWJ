@@ -1,3 +1,4 @@
+import { useId, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { z } from 'zod';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -23,6 +24,7 @@ import {
 } from '../lib/api';
 import { useAuth } from './useAuth';
 import { ReaderEngagement } from './ReaderEngagement';
+import { DeliveryHistory } from './DeliveryHistory';
 import { StatusMessage } from '../components/StatusMessage';
 
 const PAGE_SIZE = 25;
@@ -41,6 +43,8 @@ const ACCOUNT_STATUS: Record<SocialAccountState, string> = {
 };
 
 function SocialStatus({ token }: { token: string }) {
+  const historyId = useId();
+  const [showHistory, setShowHistory] = useState(false);
   const check = useQuery({
     queryKey: ['admin', 'social-status'],
     queryFn: ({ signal }) => getSocialStatus(token, signal),
@@ -59,6 +63,15 @@ function SocialStatus({ token }: { token: string }) {
           className="label py-2 text-xs text-ink underline underline-offset-4 hover:text-accent disabled:opacity-50"
         >
           Check Instagram and Threads
+        </button>
+        <button
+          type="button"
+          aria-expanded={showHistory}
+          aria-controls={historyId}
+          onClick={() => setShowHistory(!showHistory)}
+          className="label py-2 text-xs text-ink underline underline-offset-4 hover:text-accent"
+        >
+          Social deliveries
         </button>
         {check.isFetched ? (
           <span className="text-xs">
@@ -103,6 +116,9 @@ function SocialStatus({ token }: { token: string }) {
             })}
           </div>
         ) : null}
+      </div>
+      <div hidden={!showHistory} id={historyId}>
+        {showHistory ? <DeliveryHistory token={token} /> : null}
       </div>
     </section>
   );

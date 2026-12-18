@@ -13,3 +13,4 @@ export * from './ads';
 export * from './advertiser';
 export * from './newsletter';
 export * from './engagement';
+export * from './socialDeliveries';

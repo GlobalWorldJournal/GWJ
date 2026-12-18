@@ -16,6 +16,7 @@ import {
   ShareBar,
   TopicTags,
 } from '../components/ArticleExtras';
+import { relatedReading } from '../lib/relatedReading';
 import { readingMinutes } from '../lib/format';
 import { IMAGE_SIZES, responsiveImage } from '../lib/responsiveImage';
 import { StoryList } from '../components/StoryList';
@@ -95,18 +96,13 @@ export function ArticlePage() {
   const editionPool = editionQuery.data?.data ?? [];
   const categoryPool = categoryQuery.data?.data ?? [];
 
-  // "More in {category}": same category + edition, current article excluded. If
-  // the category is thin, top up with other recent edition stories so the row
-  // never looks broken — without ever duplicating an article.
-  const sameCategory = categoryPool.filter((a) => a.id !== article.id);
-  const usedIds = new Set([article.id, ...sameCategory.map((a) => a.id)]);
-  const fallback = editionPool.filter((a) => !usedIds.has(a.id));
-  const related = [...sameCategory, ...fallback].slice(0, RELATED_LIMIT);
-
-  // "More from {author}" — other stories by the same writer in this edition.
-  const byAuthor = editionPool
-    .filter((a) => a.id !== article.id && a.author === article.author)
-    .slice(0, AUTHOR_LIMIT);
+  // Reserve the strongest topic matches first. Each remaining headline can
+  // appear in either the author list or the section grid, never in both.
+  const { topics, remaining } = relatedReading(article, [...editionPool, ...categoryPool]);
+  const byAuthor = remaining.filter((a) => a.author === article.author).slice(0, AUTHOR_LIMIT);
+  const related = remaining
+    .filter((a) => a.category === article.category && !byAuthor.includes(a))
+    .slice(0, RELATED_LIMIT);
 
   const categoryName = categoryLabel(article.category, lang);
   const profiles = metaProfilesFor(article.language);
@@ -185,6 +181,25 @@ export function ArticlePage() {
           </div>
 
           <CorrectionsNote corrections={article.corrections ?? []} />
+          {topics.length > 0 ? (
+            <nav aria-labelledby="related-coverage" className="mt-5">
+              <h2 id="related-coverage" className="label text-xs text-accent">
+                {t('relatedCoverage')}
+              </h2>
+              <ul className="divide-y divide-rule">
+                {topics.map((item) => (
+                  <li key={item.id}>
+                    <LocaleLink
+                      to={`/article/${item.slug}`}
+                      className="block py-2 font-body font-bold leading-snug hover:text-accent"
+                    >
+                      {item.title}
+                    </LocaleLink>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          ) : null}
           <TopicTags tags={article.tags} />
           <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-rule pt-2">
             <ShareBar

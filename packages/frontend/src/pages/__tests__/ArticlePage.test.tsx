@@ -54,15 +54,16 @@ function paginate(data: Article[]): PaginatedArticles {
 }
 
 function renderPage(lang: 'en' | 'es' = 'en') {
+  const prefix = lang === 'es' ? '/es' : '';
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/article/lead-story']}>
+      <MemoryRouter initialEntries={[`${prefix}/article/lead-story`]}>
         <LanguageProvider lang={lang}>
           <Routes>
-            <Route path="/article/:slug" element={<ArticlePage />} />
+            <Route path={`${prefix}/article/:slug`} element={<ArticlePage />} />
           </Routes>
         </LanguageProvider>
       </MemoryRouter>
@@ -98,7 +99,7 @@ describe('ArticlePage', () => {
     expect(await screen.findByRole('heading', { name: 'Most Popular' })).toBeInTheDocument();
     // "More in World" related band renders cross-links.
     expect(await screen.findByRole('heading', { name: 'More in World' })).toBeInTheDocument();
-    // "World Two" appears as a cross-link (related grid and author list).
+    // "World Two" is reserved for the author list.
     expect((await screen.findAllByRole('heading', { name: 'World Two' })).length).toBeGreaterThan(
       0,
     );
@@ -106,6 +107,54 @@ describe('ArticlePage', () => {
     expect(
       await screen.findByRole('heading', { name: 'More from Jane Reporter' }),
     ).toBeInTheDocument();
+  });
+
+  it('links to shared topics first without duplicating section or author cards', async () => {
+    const main = makeArticle({ language: 'es', tags: ['UE', 'energía'] });
+    const report = {
+      ...main,
+      id: 'b',
+      slug: 'mercado',
+      title: 'Mercado',
+      category: 'Markets' as const,
+      tags: ['UE', 'Energía'],
+    };
+    const background = {
+      ...main,
+      id: 'c',
+      slug: 'contexto',
+      title: 'Contexto',
+      tags: [' UE ', 'ue'],
+    };
+    const other = {
+      ...main,
+      id: 'd',
+      slug: 'exterior',
+      title: 'Exterior',
+      tags: [],
+      author: 'Another',
+    };
+    getArticle.mockResolvedValue(main);
+    getArticles.mockResolvedValue(
+      paginate([
+        main,
+        background,
+        report,
+        other,
+        { ...report, id: 'e', slug: 'duplicate' },
+        { ...report, id: 'f', slug: 'other', title: 'Other', language: 'en' },
+        { ...report, id: 'g', slug: 'private', title: 'Private', status: 'draft' },
+      ]),
+    );
+    const { container } = renderPage('es');
+    const nav = await screen.findByRole('navigation', { name: 'Noticias relacionadas' });
+    expect(Array.from(nav.querySelectorAll('a'), (link) => link.getAttribute('href'))).toEqual([
+      '/es/article/mercado',
+      '/es/article/contexto',
+    ]);
+    expect(container.querySelectorAll('article a[href="/es/article/mercado"]')).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: 'Más en Mundo' })).toBeInTheDocument();
+    expect(getArticles.mock.calls.every(([query]) => query?.tag === undefined)).toBe(true);
   });
 
   it.each([

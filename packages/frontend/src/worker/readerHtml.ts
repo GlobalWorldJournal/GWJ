@@ -13,6 +13,7 @@ import {
 import { categoryLabel, translate } from '../lib/dictionary';
 import { formatDate, formatDateTime, formatDateline, wasUpdated } from '../lib/format';
 import { BRIEF_COUNT, OPENING_SIZE, isFresh, sortForHome, spaceHeadlines } from '../lib/homeOrder';
+import { relatedReading, type StoryLink } from '../lib/relatedReading';
 import { SITE_NAME } from '../lib/pageMeta';
 import { IMAGE_SIZES, responsiveImage, type ResponsiveImageProps } from '../lib/responsiveImage';
 import type { ReaderList } from '../lib/serverData';
@@ -101,7 +102,30 @@ function correctionsAndTopics(story: PublicArticle) {
   );
 }
 
-export function articleContentHtml(article: PublicArticle, hero?: ResponsiveImageProps): string {
+function nextStories(article: PublicArticle, pool: readonly StoryLink[]) {
+  const { topics, remaining } = relatedReading(article, pool);
+  const picks = topics.length
+    ? topics
+    : remaining.filter((item) => item.category === article.category).slice(0, 3);
+  if (!picks.length) return '';
+  const lang = article.language;
+  const label = topics.length
+    ? translate(lang, 'relatedCoverage')
+    : translate(lang, 'moreIn', { x: categoryLabel(article.category, lang) });
+  const links = picks
+    .map(
+      (item) =>
+        `<li><a href="${localePrefix(lang)}/article/${item.slug}" class="block py-2 font-body font-bold leading-snug hover:text-accent">${escapeHtml(item.title)}</a></li>`,
+    )
+    .join('');
+  return `<nav aria-labelledby="related-coverage" class="mt-5"><h2 id="related-coverage" class="label text-xs text-accent">${escapeHtml(label)}</h2><ul class="divide-y divide-rule">${links}</ul></nav>`;
+}
+
+export function articleContentHtml(
+  article: PublicArticle,
+  hero?: ResponsiveImageProps,
+  pool: readonly StoryLink[] = [],
+): string {
   const { language: lang, publishedAt, updatedAt, heroImage } = article;
   const header = masthead(lang, (edition) => {
     const prefix = localePrefix(edition);
@@ -145,6 +169,7 @@ export function articleContentHtml(article: PublicArticle, hero?: ResponsiveImag
         ${markdownToHtml(article.body)}
       </div>
       ${correctionsAndTopics(article)}
+      ${nextStories(article, pool)}
     </div></article>`);
   return header + main(parts.join('\n'));
 }

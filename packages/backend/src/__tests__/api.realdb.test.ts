@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import request from 'supertest';
 import sharp from 'sharp';
 import type { Express } from 'express';
-import { CATEGORIES } from '@gwj/shared-types';
+import { CATEGORIES, SOCIAL_DELIVERY_LIMIT, SocialDeliveriesSchema } from '@gwj/shared-types';
 import { loadEnv, resetEnvCache, type Env } from '../env';
 import { createApp } from '../app';
 import { getDb } from '../db/client';
@@ -14,6 +14,7 @@ import { users } from '../db/schema/users';
 import { useTestDatabase, type TestDatabase } from '../test/postgres';
 import type { UploadService } from '../services/uploadService';
 import { hashPassword } from '../services/password';
+import { apiTokenService } from '../services/apiTokenService';
 import { tooSmallPngBuffer, truncatedPngBuffer, validPngBuffer } from './imageFixtures';
 
 let testDb: TestDatabase;
@@ -207,6 +208,156 @@ describe('GWJ API', () => {
       .expect(200);
     const inactive = { instagram: 'missing_credentials', threads: 'disabled' };
     expect(response.body).toEqual({ ...inactive, es: inactive });
+  });
+
+  it('reports only actual social receipts to administrators and keeps private data out', async () => {
+    const path = '/api/admin/social/deliveries';
+    const db = getDb();
+    const authorization = `Bearer ${await loginToken()}`;
+    await request(app).get(path).expect('Cache-Control', 'no-store').expect(401);
+    const agent = await apiTokenService.create({ name: 'agent', scopes: [] });
+    await request(app).get(path).set('Authorization', `Bearer ${agent.token}`).expect(403);
+    const en = newRecordId();
+    const es = newRecordId();
+    const draft = newRecordId();
+    const removed = newRecordId();
+    await db.insert(articles).values(
+      [en, es, draft].map((id) => ({
+        id,
+        translationGroupId: id,
+        slug: id === en ? 'live' : id === es ? 'noticia' : 'secret-draft',
+        title: id === en ? 'Live' : id === es ? 'Noticia' : 'Secret draft',
+        language: id === es ? ('es' as const) : ('en' as const),
+        category: 'World' as const,
+        author: 'A writer',
+        body: 'Private body',
+        status: id === draft ? ('draft' as const) : ('published' as const),
+        publishedAt: id === draft ? null : new Date(),
+      })),
+    );
+    const next = new Date(Date.now() + 60_000);
+    const done = { action: 'publish', status: 'done', updatedAt: new Date() } as const;
+    await db.insert(channelJobs).values([
+      { articleId: en, channel: 'instagram:en', ...done },
+      { articleId: es, channel: 'instagram-story:es', ...done },
+      { articleId: es, channel: 'threads:es', action: 'publish', nextAttemptAt: next },
+      {
+        articleId: es,
+        channel: 'instagram:es',
+        action: 'publish',
+        attempts: 2,
+        nextAttemptAt: next,
+        lastError: 'Secret token',
+      },
+      {
+        articleId: draft,
+        channel: 'instagram:en',
+        action: 'publish',
+        status: 'failed',
+        lastError: 'Secret draft error',
+      },
+      { articleId: removed, channel: 'threads:en', ...done },
+      { articleId: removed, channel: 'threads:en', action: 'retract', status: 'done' },
+      { articleId: en, channel: 'threads:es', ...done },
+      { articleId: en, channel: 'instagram-story:en', action: 'publish', attempts: 1 },
+      { articleId: en, channel: 'threads:en', ...done },
+      { articleId: en, channel: 'threads:fr', ...done },
+      { articleId: en, channel: 'telegram:en', ...done },
+    ]);
+    const ref = { mediaId: '92345678901234567', accountId: '7654321', token: 'Secret token' };
+    await db.insert(articleChannelPosts).values([
+      { articleId: en, channel: 'instagram:en', ref },
+      {
+        articleId: es,
+        channel: 'instagram-story:es',
+        ref: { ...ref, story: true, language: 'es' },
+      },
+      {
+        articleId: en,
+        channel: 'instagram-story:en',
+        ref: { ...ref, story: true, _pendingDeliveryId: 2, submitted: true },
+      },
+      { articleId: en, channel: 'threads:en', ref: { ...ref, mediaId: 'wrong' } },
+    ]);
+    const result = await request(app)
+      .get(path)
+      .set('Authorization', authorization)
+      .expect('Cache-Control', 'no-store')
+      .expect(200);
+    const { data } = SocialDeliveriesSchema.parse(result.body);
+    expect(data.map((d) => d.status)).toEqual([
+      'review',
+      'review',
+      'skipped',
+      'withdrawn',
+      'review',
+      'retrying',
+      'pending',
+      'confirmed',
+      'confirmed',
+    ]);
+    expect(data.slice(2, 5).every((d) => d.title === null && d.path === null)).toBe(true);
+    expect(data.filter((d) => d.nextAttemptAt !== null).map((d) => d.nextAttemptAt)).toEqual([
+      next.toISOString(),
+      next.toISOString(),
+    ]);
+    expect(data.filter((d) => d.confirmedAt !== null)).toEqual([
+      expect.objectContaining({
+        channel: 'instagram-story',
+        language: 'es',
+        path: '/es/article/noticia',
+        title: 'Noticia',
+        confirmedAt: done.updatedAt.toISOString(),
+      }),
+      expect.objectContaining({
+        channel: 'instagram',
+        language: 'en',
+        path: '/article/live',
+        title: 'Live',
+        confirmedAt: done.updatedAt.toISOString(),
+      }),
+    ]);
+    for (const sensitive of [
+      en,
+      es,
+      draft,
+      removed,
+      ref.mediaId,
+      ref.accountId,
+      'secret',
+      'private',
+      'container',
+      '_pendingDeliveryId',
+    ]) {
+      expect(result.text.toLowerCase()).not.toContain(sensitive.toLowerCase());
+    }
+    await db.update(users).set({ role: 'editor' });
+    await request(app).get(path).set('Authorization', authorization).expect(403);
+  });
+
+  it('bounds recent deliveries and rejects off-site or cross-edition paths', async () => {
+    const jobs = Array.from({ length: SOCIAL_DELIVERY_LIMIT + 3 }, () => ({
+      articleId: newRecordId(),
+      channel: 'threads:en',
+      action: 'publish' as const,
+    }));
+    await getDb().insert(channelJobs).values(jobs);
+    const result = await request(app)
+      .get('/api/admin/social/deliveries')
+      .set('Authorization', `Bearer ${await loginToken()}`)
+      .expect(200);
+    const { data } = SocialDeliveriesSchema.parse(result.body);
+    expect(data).toHaveLength(SOCIAL_DELIVERY_LIMIT);
+    for (const path of [
+      '//example.test',
+      '/es/article/otro',
+      '/article/../admin',
+      'https://example.test',
+    ]) {
+      expect(
+        SocialDeliveriesSchema.safeParse({ data: [{ ...data[0], title: 'Title', path }] }).success,
+      ).toBe(false);
+    }
   });
 
   it('renders a private JPEG for a saved draft without publishing it', async () => {
