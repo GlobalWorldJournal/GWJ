@@ -2,6 +2,7 @@ import { errorFields, logger } from '../logger';
 import { findArticleById, rowToArticle } from '../db/repositories/articleRepository';
 import type { ChannelJobRow } from '../db/schema/channelJobs';
 import {
+  cancelUnsubmittedDelivery,
   channelPostFor,
   recordChannelPost,
   removeChannelPost,
@@ -65,7 +66,7 @@ async function runJob(job: ChannelJobRow, channel: PublishChannel): Promise<void
         checkpoint: (progress) => saveDeliveryProgress(job, progress, article.updatedAt),
       });
       if (ref) await saveDeliveryProgress(job, ref);
-      else if (post) throw new Error('Unresolved delivery, reconciliation required');
+      else if (post) await cancelUnsubmittedDelivery(job, post);
       return;
     }
     const ref = await channel.publish(article, { deliveryId: job.id });

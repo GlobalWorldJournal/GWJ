@@ -1,11 +1,13 @@
 import {
   authorSlug,
   categorySlug,
+  INSTAGRAM_PROFILE_URL,
   LANGUAGE_LOCALES,
   localePrefix,
   MENTION_PROFILE_URL,
   TELEGRAM_CHANNEL_URL,
   TELEGRAM_CHANNEL_URL_ES,
+  THREADS_PROFILE_URL,
   type Language,
   type PublicArticle,
 } from '@gwj/shared-types';
@@ -153,7 +155,13 @@ export function organizationJsonLd(siteUrl: string): JsonLd {
     name: SITE_NAME,
     url: `${siteUrl}/`,
     logo: publisherLogo(siteUrl),
-    sameAs: [TELEGRAM_CHANNEL_URL, TELEGRAM_CHANNEL_URL_ES, MENTION_PROFILE_URL],
+    sameAs: [
+      TELEGRAM_CHANNEL_URL,
+      TELEGRAM_CHANNEL_URL_ES,
+      MENTION_PROFILE_URL,
+      INSTAGRAM_PROFILE_URL,
+      THREADS_PROFILE_URL,
+    ],
     alternateName: 'GWJ',
   };
 }

@@ -60,6 +60,28 @@ export async function saveDeliveryProgress(
   });
 }
 
+/** Drop only the exact unsubmitted checkpoint observed by this worker. */
+export async function cancelUnsubmittedDelivery(
+  job: ChannelJobRow,
+  post: ArticleChannelPostRow,
+): Promise<void> {
+  if (post.ref._pendingDeliveryId !== job.id || post.ref.submitted !== false) {
+    throw new Error('Unresolved delivery, reconciliation required');
+  }
+  const db = getDb();
+  const removed = await db
+    .delete(articleChannelPosts)
+    .where(
+      and(
+        eq(articleChannelPosts.id, post.id),
+        eq(articleChannelPosts.ref, post.ref),
+        exists(db.select({ id: channelJobs.id }).from(channelJobs).where(currentAttempt(job))),
+      ),
+    )
+    .returning({ id: articleChannelPosts.id });
+  if (!removed.length) throw new Error('Delivery attempt superseded');
+}
+
 /** Every channel delivery recorded for one article (used to fan out a retraction). */
 export async function channelPostsFor(articleId: string): Promise<ArticleChannelPostRow[]> {
   return getDb()

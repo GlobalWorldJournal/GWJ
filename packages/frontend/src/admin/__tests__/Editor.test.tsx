@@ -167,6 +167,22 @@ describe('Editor', () => {
     expect(getArticleCard.mock.calls[1]?.[2]).toMatchObject({ aborted: true });
   });
 
+  it('clears a removed photo when saving and updates social eligibility immediately', async () => {
+    const draft = article({ status: 'draft', firstPublishedAt: null, publishedAt: null });
+    getAdminArticle.mockResolvedValueOnce({
+      ...draft,
+      heroImage: { url: 'https://cdn.example.test/articles/lead.jpg', alt: 'The bridge' },
+    });
+    updateArticle.mockResolvedValueOnce(draft);
+    renderEditor();
+    expect(await screen.findByText(/Eligible for @globalworldjournal/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove hero image' }));
+    expect(screen.getByText(/Only English stories/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save Draft' }));
+    await waitFor(() => expect(updateArticle).toHaveBeenCalledTimes(1));
+    expect(updateArticle.mock.calls[0]?.[2]).toMatchObject({ heroImage: null });
+  });
+
   it('loads the article by id (not from a first-page listing)', async () => {
     getAdminArticle.mockResolvedValueOnce(article());
     renderEditor();

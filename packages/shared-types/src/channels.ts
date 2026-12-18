@@ -20,6 +20,17 @@ export function telegramChannelFor(language: string): { handle: string; url: str
 export const MENTION_HANDLE = '@gwj';
 export const MENTION_PROFILE_URL = 'https://mention.org/@gwj';
 
+/** The main profiles carry English stories. Other editions link to the same profiles. */
+export const INSTAGRAM_PROFILE_URL = 'https://www.instagram.com/globalworldjournal/';
+export const THREADS_PROFILE_URL = 'https://www.threads.com/@globalworldjournal';
+
+export type SocialSelection = { featured: number; heroImage?: { url: string } | null };
+
+/** Shared by the editor, the outbox planner and each photo channel before submission. */
+export function isFeaturedWithPhoto(story: SocialSelection): boolean {
+  return story.featured > 0 && Boolean(story.heroImage?.url);
+}
+
 /**
  * Google's "preferred sources" page for the paper: a signed-in reader who ticks
  * the box sees more of our stories in Top Stories and the Discover feed.

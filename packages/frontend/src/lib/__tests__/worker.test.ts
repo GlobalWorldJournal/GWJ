@@ -70,6 +70,8 @@ describe('worker brand and editorial images', () => {
       expect(html).toContain('property="og:image:width" content="1200"');
       expect(html).toContain('https://t.me/gwj_ES');
       expect(html).toContain('https://t.me/GWJOfficial');
+      expect(html).toContain('https://www.instagram.com/globalworldjournal/');
+      expect(html).toContain('https://www.threads.com/@globalworldjournal');
       expect(html).toContain('property="og:image:height" content="630"');
       expect(html).toContain('name="twitter:card" content="summary_large_image"');
     }

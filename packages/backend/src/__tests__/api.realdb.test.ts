@@ -220,6 +220,12 @@ describe('GWJ API', () => {
     expect(Buffer.isBuffer(response.body)).toBe(true);
     expect(response.body.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
     await request(app).get(`/api/articles/${slug}`).expect(404);
+    await request(app)
+      .patch(`/api/admin/articles/${id}`)
+      .set('authorization', authorization)
+      .send({ heroImage: null })
+      .expect(200);
+    await request(app).get(path).set('authorization', authorization).expect(422);
   });
 
   it('POST /api/admin/articles with an invalid body returns 400 with details', async () => {

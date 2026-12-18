@@ -61,7 +61,11 @@ const FALLBACK_SLUG = 'article';
  * dependency points channels → articleService, never the reverse; without one
  * (tests, scripts) changes are simply not distributed.
  */
-export type DeliveryPlanner = (language: Language, action: ChannelJobAction) => string[];
+export type DeliveryPlanner = (
+  language: Language,
+  action: ChannelJobAction,
+  story: Pick<ArticleRow, 'featured' | 'heroImage'>,
+) => string[];
 
 let deliveryPlanner: DeliveryPlanner | null = null;
 
@@ -143,7 +147,7 @@ function distributionPlan(
  */
 async function enqueueDistribution(
   tx: Executor,
-  articleId: string,
+  article: Pick<ArticleRow, 'id' | 'featured' | 'heroImage'>,
   steps: readonly DistributionStep[],
 ): Promise<void> {
   const planner = deliveryPlanner;
@@ -151,7 +155,11 @@ async function enqueueDistribution(
   await enqueueJobs(
     tx,
     steps.flatMap(({ language, action }) =>
-      planner(language, action).map((channel) => ({ articleId, channel, action })),
+      planner(language, action, article).map((channel) => ({
+        articleId: article.id,
+        channel,
+        action,
+      })),
     ),
   );
 }
@@ -337,7 +345,7 @@ async function mutateArticle(
     // History and distribution, in the same transaction as the change itself.
     await insertRevision(tx, id, snapshotOf(current), actor);
     const after = await updateArticle(tx, id, { ...changes, updatedAt: new Date() });
-    await enqueueDistribution(tx, id, distributionPlan(current, after));
+    await enqueueDistribution(tx, after, distributionPlan(current, after));
     return { before: current, after };
   });
 }
@@ -509,7 +517,7 @@ export const articleService: ArticleService = {
         updatedAt: now,
       });
       // A story created directly in the published state is distributed at once.
-      await enqueueDistribution(db, inserted.id, distributionPlan(null, inserted));
+      await enqueueDistribution(db, inserted, distributionPlan(null, inserted));
       return inserted;
     });
     return rowToArticle(row);
@@ -724,7 +732,7 @@ export const articleService: ArticleService = {
       // Whatever was ever distributed is taken down: retraction needs only the
       // id and the recorded posts, not the deleted row.
       if (current.firstPublishedAt !== null) {
-        await enqueueDistribution(tx, id, [{ language: current.language, action: 'retract' }]);
+        await enqueueDistribution(tx, current, [{ language: current.language, action: 'retract' }]);
       }
     });
   },

@@ -8,6 +8,7 @@ import {
   DEFAULT_LANGUAGE,
   WRITERS,
   isLanguage,
+  isFeaturedWithPhoto,
   type Article,
   type ArticleInput,
   type ArticleUpdate,
@@ -145,9 +146,13 @@ function toArticleInput(form: EditorForm): ArticleInput {
 }
 
 /** Only send a slug the editor actually changed; otherwise the server keeps it. */
-function toArticleUpdate(form: EditorForm, savedSlug: string): ArticleUpdate {
+function toArticleUpdate(form: EditorForm, saved: Article): ArticleUpdate {
   const slug = form.slug.trim();
-  return { ...formContent(form), slug: slug && slug !== savedSlug ? slug : undefined };
+  return {
+    ...formContent(form),
+    heroImage: form.heroImage ?? (saved.heroImage ? null : undefined),
+    slug: slug && slug !== saved.slug ? slug : undefined,
+  };
 }
 
 export function Editor() {
@@ -232,7 +237,7 @@ function EditorForm({ initial, article }: EditorFormProps) {
 
   /** Persist `snapshot` (the form as it is now) without changing whether the story is live. */
   async function persist(authToken: string, snapshot: EditorForm): Promise<Article> {
-    if (saved) return updateArticle(authToken, saved.id, toArticleUpdate(snapshot, saved.slug));
+    if (saved) return updateArticle(authToken, saved.id, toArticleUpdate(snapshot, saved));
     return createArticle(authToken, toArticleInput(snapshot));
   }
 
@@ -509,6 +514,13 @@ function EditorForm({ initial, article }: EditorFormProps) {
             <Field label="Social image URL (defaults to the hero image)">
               <TextInput value={form.ogImage} onChange={(value) => update('ogImage', value)} />
             </Field>
+            {!isLive && form.language === 'en' ? (
+              <p className="text-[0.85rem] text-ink-soft">
+                {isFeaturedWithPhoto(form)
+                  ? 'Eligible for @globalworldjournal on Instagram and Threads when connected.'
+                  : 'Only English stories with a featured rank above zero and a hero photo qualify for @globalworldjournal.'}
+              </p>
+            ) : null}
             {saved?.heroImage && token && !dirty && !busy && !heroUpload.isPending ? (
               <SocialCardPanel
                 key={`${saved.id}-${saved.updatedAt}`}

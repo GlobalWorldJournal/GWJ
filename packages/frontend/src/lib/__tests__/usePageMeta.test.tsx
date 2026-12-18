@@ -153,6 +153,15 @@ describe('page metadata when React takes over', () => {
       'NewsArticle',
     );
     expect(document.head.textContent).toContain('NewsMediaOrganization');
+    const organization = Array.from(document.head.querySelectorAll('script[data-gwj-jsonld]'))
+      .map((element) => JSON.parse(element.textContent ?? '{}'))
+      .find((entry) => entry['@type'] === 'NewsMediaOrganization');
+    expect(organization.sameAs).toEqual(
+      expect.arrayContaining([
+        'https://www.instagram.com/globalworldjournal/',
+        'https://www.threads.com/@globalworldjournal',
+      ]),
+    );
   });
 
   it('removes stale previews while loading and never advertises a missing page or token link', () => {

@@ -181,7 +181,11 @@ export const TranslationRefSchema = z.object({
 export type TranslationRef = z.infer<typeof TranslationRefSchema>;
 
 /** Partial payload to update an article. */
-export const ArticleUpdateSchema = ArticleInputSchema.partial();
+export const ArticleUpdateSchema = ArticleInputSchema.partial().extend({
+  heroImage: HeroImageSchema.nullable()
+    .optional()
+    .describe('Omit to keep the hero image. Send null to remove it.'),
+});
 export type ArticleUpdate = z.infer<typeof ArticleUpdateSchema>;
 
 /** Full article DTO returned by the API (dates as ISO strings, `id` not `_id`). */

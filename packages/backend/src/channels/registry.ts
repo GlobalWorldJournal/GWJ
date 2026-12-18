@@ -1,4 +1,4 @@
-import { DEFAULT_LANGUAGE, isLanguage } from '@gwj/shared-types';
+import { DEFAULT_LANGUAGE, isLanguage, type SocialSelection } from '@gwj/shared-types';
 import { setDeliveryPlanner } from '../services/articleService';
 import type { ChannelJobAction } from '../db/schema/channelJobs';
 import type { PublishChannel } from './types';
@@ -12,10 +12,14 @@ export function planDeliveries(
   channels: readonly PublishChannel[],
   language: string,
   action: ChannelJobAction,
+  story: SocialSelection,
 ): string[] {
   const edition = isLanguage(language) ? language : DEFAULT_LANGUAGE;
   return channels
     .filter((channel) => channel.isEnabled() && channel.servesLanguage(edition))
+    .filter(
+      (channel) => action !== 'publish' || !channel.shouldPublish || channel.shouldPublish(story),
+    )
     .filter((channel) => (action === 'update' ? Boolean(channel.update) : true))
     .filter((channel) => (action === 'retract' ? Boolean(channel.retract) : true))
     .map((channel) => channel.name);
@@ -28,5 +32,7 @@ export function planDeliveries(
  * for graceful shutdown and tests.
  */
 export function registerChannels(channels: readonly PublishChannel[]): () => void {
-  return setDeliveryPlanner((language, action) => planDeliveries(channels, language, action));
+  return setDeliveryPlanner((language, action, story) =>
+    planDeliveries(channels, language, action, story),
+  );
 }

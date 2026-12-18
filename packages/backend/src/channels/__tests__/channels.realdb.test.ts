@@ -889,7 +889,6 @@ describe('Threads delivery through the outbox', () => {
   const card = 'https://cdn.example.test/social-cards/lead.jpg';
   const jpeg = Buffer.from('mock JPEG');
   function fixture(overrides: Record<string, string> = enabled) {
-    delete process.env.THREADS_FEATURED_ONLY;
     const env = makeEnv({
       THREADS_ENABLED: '',
       THREADS_USER_ID: '',
@@ -957,7 +956,7 @@ describe('Threads delivery through the outbox', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('selects featured stories by default, allowing explicit opt-out and skipping missing photos', async () => {
+  it('queues only featured stories with photos', async () => {
     const fetchSpy = graphMock();
     const { channels, render } = fixture();
     unregister = registerChannels(channels);
@@ -968,17 +967,24 @@ describe('Threads delivery through the outbox', () => {
     expect(await channelPostsFor(noPhoto.id)).toEqual([]);
     expect(render).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
-    unregister();
+    expect(await jobsFor(ordinary.id)).toEqual([]);
+    expect(await jobsFor(noPhoto.id)).toEqual([]);
+  });
 
-    const allStories = fixture({ ...enabled, THREADS_FEATURED_ONLY: 'false' });
-    unregister = registerChannels(allStories.channels);
-    fetchSpy
+  it('drops an unsubmitted container if the desk removes the featured rank before retry', async () => {
+    const { channels } = fixture();
+    unregister = registerChannels(channels);
+    const fetchSpy = graphMock()
       .mockResolvedValueOnce(Response.json({ id: '14' }))
-      .mockResolvedValueOnce(Response.json({ status: 'FINISHED' }))
-      .mockResolvedValueOnce(Response.json({ id: '15' }));
-    const story = await publishArticle({ heroImage, title: 'A new ordinary article' });
-    await drain(allStories.channels);
-    expect((await channelPostsFor(story.id))[0]?.ref.mediaId).toBe('15');
+      .mockResolvedValueOnce(Response.json({ status: 'IN_PROGRESS' }));
+    const story = await publishArticle({ heroImage, featured: 3 });
+    await drain(channels);
+    expect((await channelPostsFor(story.id))[0]?.ref.submitted).toBe(false);
+    await articleService.update(story.id, { featured: 0 });
+    await drain(channels, new Date(Date.now() + 70_000));
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(await channelPostsFor(story.id)).toEqual([]);
+    expect((await jobsFor(story.id))[0]?.status).toBe('done');
   });
 
   it('posts one Spanish card with the canonical link, accessibility text and header-only auth', async () => {

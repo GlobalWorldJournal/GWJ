@@ -53,6 +53,31 @@ describe('Footer groups', () => {
 });
 
 describe('Footer social links', () => {
+  it.each([
+    ['en', 'on'],
+    ['es', 'en'],
+    ['fr', 'sur'],
+  ] as const)(
+    'keeps both official profiles outside collapsed groups in %s',
+    (lang, preposition) => {
+      renderFooter(lang);
+      const profiles = {
+        Instagram: 'https://www.instagram.com/globalworldjournal/',
+        Threads: 'https://www.threads.com/@globalworldjournal',
+      };
+      for (const [platform, url] of Object.entries(profiles)) {
+        const name = `The Global World Journal ${preposition} ${platform}`;
+        const link = screen.getByRole('link', { name });
+        expect(link).toHaveAttribute('href', url);
+        expect(link).toHaveAttribute('target', '_blank');
+        expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+        expect(link.closest('.hidden')).toBeNull();
+        expect(link).toHaveClass('size-11');
+        expect(link.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+      }
+    },
+  );
+
   it('links the Telegram channel and the Mention profile as named icons in a new tab', () => {
     renderFooter('en');
     const telegram = screen.getByRole('link', { name: 'The Global World Journal on Telegram' });
