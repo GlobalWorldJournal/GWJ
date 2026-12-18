@@ -24,15 +24,18 @@ export function Search() {
     );
 
   function submit(next: string) {
-    setSearchParams((params) => {
-      const updated = new URLSearchParams(params);
-      if (next) {
-        updated.set('q', next);
-      } else {
-        updated.delete('q');
-      }
-      return updated;
-    });
+    setSearchParams(
+      (params) => {
+        const updated = new URLSearchParams(params);
+        if (next) {
+          updated.set('q', next);
+        } else {
+          updated.delete('q');
+        }
+        return updated;
+      },
+      { preventScrollReset: true },
+    );
   }
 
   return (

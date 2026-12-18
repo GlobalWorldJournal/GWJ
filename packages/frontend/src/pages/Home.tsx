@@ -105,13 +105,16 @@ export function Home() {
 
   return (
     <div>
-      {/* TOP STORIES — WSJ 3-column grid: news stack | lead+image | Opinion rail.
-          Uniform gap-6 gutters, no per-column horizontal padding; the vertical
-          rules sit in the gutter via border-r so every column aligns. */}
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-[17rem_minmax(0,1fr)_18rem]">
+      {/* Put the lead first in reading order. Both desktop rails span the
+          headline and the continuation, leaving the centre column intact. */}
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-[17rem_minmax(0,1fr)_18rem] lg:grid-rows-[auto_1fr] lg:gap-y-0">
+        <div className="lg:col-start-2 lg:row-start-1 lg:border-l lg:border-rule lg:pl-6">
+          <ArticleCard article={lead} variant="lead" showImage showDeck showByline priority />
+        </div>
+
         {/* LEFT — mixed stack: a feature with photo, text headlines, then the
             "What's News" briefs box (varied card types like WSJ). */}
-        <div className="flex flex-col divide-y divide-rule">
+        <div className="flex flex-col divide-y divide-rule lg:col-start-1 lg:row-span-2 lg:row-start-1">
           {leftStack.map((article, i) => (
             <div key={article.id} className="py-4 first:pt-0">
               <ArticleCard
@@ -129,9 +132,8 @@ export function Home() {
           <AdSlot variant="inline" className="pt-5" />
         </div>
 
-        {/* CENTER — lead story with hero image + related bullets */}
-        <div className="lg:border-l lg:border-rule lg:pl-6">
-          <ArticleCard article={lead} variant="lead" showImage showDeck showByline priority />
+        {/* The next stories follow the briefs on small screens. */}
+        <div className="max-lg:empty:hidden lg:col-start-2 lg:row-start-2 lg:border-l lg:border-rule lg:pl-6">
           {leadBullets.length > 0 ? (
             <ul className="mt-4 flex flex-col divide-y divide-rule border-t border-rule">
               {leadBullets.map((article) => (
@@ -146,7 +148,9 @@ export function Home() {
                         alignment. Wide enough that real kickers ("Commentary",
                         "World Cup", ~10-11 chars) fit on one line; a longer one
                         still wraps onto a second rather than being cut off. */}
-                    <span className="label w-28 shrink-0 text-accent">{article.kicker}</span>
+                    <span className="label w-28 shrink-0 text-[0.6875rem] font-bold wrap-anywhere text-accent">
+                      {article.kicker}
+                    </span>
                     <span>{article.title}</span>
                   </LocaleLink>
                 </li>
@@ -169,7 +173,7 @@ export function Home() {
         </div>
 
         {/* RIGHT — Opinion rail + Most Popular + ad (fills the column) */}
-        <div className="flex flex-col gap-8 lg:border-l lg:border-rule lg:pl-6">
+        <div className="flex flex-col gap-8 lg:col-start-3 lg:row-span-2 lg:row-start-1 lg:border-l lg:border-rule lg:pl-6">
           <OpinionRail articles={opinion} title={t('opinion')} />
           <MostPopular articles={mostPopular} title={t('mostPopular')} />
           <AdSlot variant="mrec" sticky />
@@ -208,6 +212,10 @@ function SectionBands({
   useEffect(() => {
     const node = sentinelRef.current;
     if (!node || visible >= sections.length) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setVisible(sections.length);
+      return;
+    }
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) {

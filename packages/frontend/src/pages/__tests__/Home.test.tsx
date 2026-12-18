@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import type { Article } from '@gwj/shared-types';
-import { isFresh, sortForHome } from '../Home';
+import { render } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { LanguageProvider } from '../../lib/i18n';
+import { Home, isFresh, sortForHome } from '../Home';
 
 function makeArticle(overrides: Partial<Article> = {}): Article {
   return {
@@ -115,5 +119,35 @@ describe('isFresh', () => {
   it('falls back to createdAt when publishedAt is null', () => {
     const recentDraft = makeArticle({ publishedAt: null, createdAt: '2026-10-09T00:00:00.000Z' });
     expect(isFresh(recentDraft, now)).toBe(true);
+  });
+});
+
+describe('front page reading order', () => {
+  it('puts the priority story before the side column even when the API returns it last', () => {
+    const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+    const photo = { url: 'https://cdn.example.test/image.jpg', alt: 'Street at night' };
+    const primary = makeArticle({
+      id: 'lead',
+      title: 'Lead story',
+      slug: 'lead',
+      publishedAt: '2026-06-24T12:00:00.000Z',
+      heroImage: photo,
+    });
+    const secondary = makeArticle({ title: 'Second story', heroImage: photo });
+    client.setQueryData(['articles', 'home', 'en'], { data: [secondary, primary] });
+    const { container } = render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <LanguageProvider>
+            <Home />
+          </LanguageProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const [first, second] = container.querySelectorAll('article');
+    expect(first?.querySelector('h2')).toHaveTextContent('Lead story');
+    expect(first?.querySelector('img')).toHaveAttribute('fetchpriority', 'high');
+    expect(second?.querySelector('h3')).toHaveTextContent('Second story');
+    expect(container.querySelectorAll('img[fetchpriority="high"]')).toHaveLength(1);
   });
 });
