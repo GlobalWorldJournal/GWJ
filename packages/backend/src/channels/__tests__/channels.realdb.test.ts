@@ -5,9 +5,23 @@ import { loadEnv, resetEnvCache, type Env } from '../../env';
 import type { ActivityPubModule } from '../../activitypub';
 import { mastodonChannel } from '../mastodonChannel';
 import { telegramChannels } from '../telegramChannel';
+import { threadsChannels } from '../threadsChannel';
 import { registerChannels } from '../registry';
-import { channelPostsFor, recordChannelPost } from '../channelPosts';
-import { claimDueJobs, enqueueJobs, jobsFor } from '../jobRepository';
+import {
+  channelPostFor,
+  channelPostsFor,
+  recordChannelPost,
+  removeChannelPost,
+  saveDeliveryProgress,
+} from '../channelPosts';
+import {
+  claimDueJobs,
+  completeJob,
+  enqueueJobs,
+  failJob,
+  jobsFor,
+  retryJob,
+} from '../jobRepository';
 import { backoffMs, MAX_ATTEMPTS, processDueJobs, startOutboxWorker } from '../outbox';
 import type { PublishChannel } from '../types';
 import { articleService } from '../../services/articleService';
@@ -861,6 +875,345 @@ describe('telegram channel — language routing through the outbox', () => {
     expect(spanish?.chat_id).toBe('@gwj_ES');
     expect(spanish?.caption ?? spanish?.text).toContain(
       '<a href="https://globalworldjournal.com/es/article/spanish-story">Leer la noticia completa</a>',
+    );
+  });
+});
+
+describe('Threads delivery through the outbox', () => {
+  const enabled = {
+    THREADS_ENABLED: 'true',
+    THREADS_USER_ID: '123',
+    THREADS_ACCESS_TOKEN: 'test-grant',
+  };
+  const heroImage = { url: 'https://cdn.example.test/articles/lead.jpg', alt: 'A stock exchange' };
+  const card = 'https://cdn.example.test/social-cards/lead.jpg';
+  const jpeg = Buffer.from('mock JPEG');
+  function fixture(overrides: Record<string, string> = enabled) {
+    delete process.env.THREADS_FEATURED_ONLY;
+    const env = makeEnv({
+      THREADS_ENABLED: '',
+      THREADS_USER_ID: '',
+      THREADS_ACCESS_TOKEN: '',
+      THREADS_ENABLED_ES: '',
+      THREADS_USER_ID_ES: '',
+      THREADS_ACCESS_TOKEN_ES: '',
+      THREADS_ENABLED_FR: '',
+      THREADS_USER_ID_FR: '',
+      THREADS_ACCESS_TOKEN_FR: '',
+      ...overrides,
+    });
+    const render = vi.fn(async () => jpeg);
+    const storeImage = vi.fn(async () => ({ url: card, variants: [] }));
+    const channels = threadsChannels(env, { storeImage }, render);
+    return { channels, render, storeImage };
+  }
+
+  function graphMock() {
+    return vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(
+        fetchAnswering(() => Response.json({ error: 'unexpected request' }, { status: 400 })),
+      );
+  }
+
+  it('requires explicit opt-in and independent valid credentials for every edition', async () => {
+    const fetchSpy = graphMock();
+    for (const config of [
+      {},
+      { ...enabled, THREADS_ENABLED: 'false' },
+      { ...enabled, THREADS_ENABLED: '1' },
+      { ...enabled, THREADS_USER_ID: '123/extra' },
+      { ...enabled, THREADS_ACCESS_TOKEN: '-' },
+      { ...enabled, THREADS_ACCESS_TOKEN: 'set-out-of-band' },
+      {
+        ...enabled,
+        THREADS_ENABLED_ES: 'true',
+        THREADS_USER_ID_ES: '123',
+        THREADS_ACCESS_TOKEN_ES: 'second',
+      },
+    ]) {
+      const { channels, render } = fixture(config);
+      for (const channel of channels) {
+        expect(channel.isEnabled()).toBe(false);
+        await channel.publish(makeArticle({ heroImage, featured: 1 }), DELIVERY);
+      }
+      expect(render).not.toHaveBeenCalled();
+    }
+    const { channels, render } = fixture({
+      ...enabled,
+      THREADS_ENABLED_ES: 'true',
+      THREADS_ENABLED_FR: 'true',
+    });
+    expect(channels.filter((ch) => ch.isEnabled()).map((ch) => ch.name)).toEqual(['threads:en']);
+    const [english] = channels;
+    if (!english) throw new Error('missing channel');
+    await english.publish(makeArticle(), DELIVERY);
+    await english.publish(makeArticle({ language: 'es', heroImage, featured: 1 }), DELIVERY);
+    await english.publish(makeArticle({ status: 'draft', heroImage, featured: 1 }), DELIVERY);
+    await expect(
+      english.publish(makeArticle({ heroImage, featured: 1 }), DELIVERY),
+    ).rejects.toThrow('outbox');
+    expect(render).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('selects featured stories by default, allowing explicit opt-out and skipping missing photos', async () => {
+    const fetchSpy = graphMock();
+    const { channels, render } = fixture();
+    unregister = registerChannels(channels);
+    const ordinary = await publishArticle({ heroImage });
+    const noPhoto = await publishArticle({ title: 'Without a photo', featured: 1 });
+    await drain(channels);
+    expect(await channelPostsFor(ordinary.id)).toEqual([]);
+    expect(await channelPostsFor(noPhoto.id)).toEqual([]);
+    expect(render).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    unregister();
+
+    const allStories = fixture({ ...enabled, THREADS_FEATURED_ONLY: 'false' });
+    unregister = registerChannels(allStories.channels);
+    fetchSpy
+      .mockResolvedValueOnce(Response.json({ id: '14' }))
+      .mockResolvedValueOnce(Response.json({ status: 'FINISHED' }))
+      .mockResolvedValueOnce(Response.json({ id: '15' }));
+    const story = await publishArticle({ heroImage, title: 'A new ordinary article' });
+    await drain(allStories.channels);
+    expect((await channelPostsFor(story.id))[0]?.ref.mediaId).toBe('15');
+  });
+
+  it('posts one Spanish card with the canonical link, accessibility text and header-only auth', async () => {
+    const { channels, render, storeImage } = fixture({
+      ...enabled,
+      THREADS_ENABLED_ES: 'true',
+      THREADS_USER_ID_ES: '456',
+      THREADS_ACCESS_TOKEN_ES: 'es-grant',
+    });
+    unregister = registerChannels(channels);
+    const fetchSpy = graphMock()
+      .mockResolvedValueOnce(Response.json({ id: '75' }))
+      .mockResolvedValueOnce(Response.json({ status: 'FINISHED' }))
+      .mockResolvedValueOnce(Response.json({ id: '92' }))
+      .mockResolvedValueOnce(Response.json({ success: true, deleted_id: '92' }));
+    const story = await publishArticle({
+      featured: 1,
+      language: 'es',
+      title: 'Sube la bolsa',
+      deck: 'El índice avanza un 2%.',
+      heroImage: { ...heroImage, alt: 'El parqué de Madrid' },
+    });
+    await drain(channels);
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(storeImage).toHaveBeenCalledWith(
+      jpeg,
+      'threads-card.jpg',
+      'image/jpeg',
+      'social-cards/',
+    );
+    const params = new URLSearchParams(String(fetchSpy.mock.calls[0]?.[1]?.body));
+    expect(params.get('media_type')).toBe('IMAGE');
+    expect(params.get('image_url')).toBe(card);
+    expect(params.get('text')).toBe(
+      `Sube la bolsa\n\nEl índice avanza un 2%.\n\nhttps://${DOMAIN}/es/article/${story.slug}`,
+    );
+    expect(params.get('alt_text')).toBe('Sube la bolsa — El parqué de Madrid');
+    expect((await channelPostsFor(story.id))[0]?.ref).toEqual({
+      accountId: '456',
+      language: 'es',
+      mediaId: '92',
+    });
+    await articleService.update(story.id, { title: 'Aumenta la subida' });
+    await articleService.unpublish(story.id);
+    await drain(channels);
+    expect(await channelPostsFor(story.id)).toEqual([]);
+    expect(summary(await jobsFor(story.id))).toEqual([
+      'threads:es:publish:done',
+      'threads:es:retract:done',
+    ]);
+    const base = 'https://graph.threads.com/v1.0/';
+    expect(fetchSpy.mock.calls.map(([url, init]) => [init?.method, String(url)])).toEqual([
+      ['POST', `${base}456/threads`],
+      ['GET', `${base}75?fields=status`],
+      ['POST', `${base}456/threads_publish`],
+      ['DELETE', `${base}92`],
+    ]);
+    for (const [url, init] of fetchSpy.mock.calls) {
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer es-grant');
+      expect(init?.redirect).toBe('error');
+      expect(String(url) + String(init?.body)).not.toContain('grant');
+    }
+  });
+
+  it('keeps the complete French link and whole graphemes within the post and alt limits', async () => {
+    const { channels } = fixture({
+      THREADS_ENABLED_FR: 'true',
+      THREADS_USER_ID_FR: '777',
+      THREADS_ACCESS_TOKEN_FR: 'fr-grant',
+    });
+    const french = channels.find((ch) => ch.isEnabled());
+    if (!french) throw new Error('missing channel');
+    const fetchSpy = graphMock()
+      .mockResolvedValueOnce(Response.json({ id: '9' }))
+      .mockResolvedValueOnce(Response.json({ status: 'FINISHED' }))
+      .mockResolvedValueOnce(Response.json({ id: '10' }));
+    await french.publish(
+      makeArticle({
+        featured: 1,
+        language: 'fr',
+        title: `Actualités ${'🇫🇷'.repeat(65)}`,
+        deck: 'une longue phrase '.repeat(50),
+        heroImage: { ...heroImage, alt: 'La Bourse '.repeat(100) },
+      }),
+      { deliveryId: 1, checkpoint: async () => undefined },
+    );
+    const params = new URLSearchParams(String(fetchSpy.mock.calls[0]?.[1]?.body));
+    const text = params.get('text') ?? '';
+    expect(text).toEndWith(`🇫🇷…\n\nhttps://${DOMAIN}/fr/article/markets-rally-today`);
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(500);
+    expect(Buffer.byteLength(params.get('alt_text') ?? '')).toBeLessThanOrEqual(1000);
+  });
+
+  it('resumes one container across restarts, recovering the existing post only after PUBLISHED', async () => {
+    const { channels, storeImage } = fixture();
+    unregister = registerChannels(channels);
+    const fetchSpy = graphMock()
+      .mockResolvedValueOnce(Response.json({ id: '70' }))
+      .mockResolvedValueOnce(Response.json({ status: 'IN_PROGRESS' }))
+      .mockResolvedValueOnce(Response.json({ status: 'FINISHED' }))
+      .mockRejectedValueOnce(new Error('timeout: test-grant'))
+      .mockResolvedValueOnce(Response.json({ status: 'FINISHED' }))
+      .mockResolvedValueOnce(Response.json({ status: 'PUBLISHED' }))
+      .mockResolvedValueOnce(Response.json({ id: '93' }));
+    const article = await publishArticle({ heroImage, featured: 1 });
+    const now = Date.now() + 1000;
+    await drain(channels, new Date(now));
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const [job] = await jobsFor(article.id);
+    expect((await channelPostsFor(article.id))[0]?.ref).toEqual({
+      _pendingDeliveryId: job?.id,
+      accountId: '123',
+      language: 'en',
+      containerId: '70',
+      revision: article.updatedAt,
+      submitted: false,
+    });
+    const restarted = fixture();
+    await drain(restarted.channels, new Date(now + 60_000));
+    expect((await channelPostsFor(article.id))[0]?.ref.submitted).toBe(true);
+    expect((await jobsFor(article.id))[0]?.lastError).toBe('Threads network request failed');
+    await articleService.update(article.id, { featured: 0 });
+    await drain(restarted.channels, new Date(now + 180_000));
+    expect(fetchSpy).toHaveBeenCalledTimes(5);
+    expect((await jobsFor(article.id))[0]?.lastError).toContain('reconciliation');
+    await drain(restarted.channels, new Date(now + 420_000));
+    expect(storeImage).toHaveBeenCalledTimes(1);
+    expect(restarted.render).not.toHaveBeenCalled();
+    expect(
+      fetchSpy.mock.calls
+        .filter(([url]) => String(url).endsWith('/threads_publish'))
+        .map(([, init]) => String(init?.body)),
+    ).toEqual(['creation_id=70', 'creation_id=70']);
+    expect(summary(await jobsFor(article.id))).toEqual(['threads:en:publish:done']);
+    expect((await channelPostsFor(article.id))[0]?.ref).toEqual({
+      accountId: '123',
+      language: 'en',
+      mediaId: '93',
+    });
+  });
+
+  it('withdraws an ambiguous delivery without ever submitting an unpublished container', async () => {
+    const { channels } = fixture();
+    unregister = registerChannels(channels);
+    const fetchSpy = graphMock()
+      .mockResolvedValueOnce(Response.json({ id: '71' }))
+      .mockResolvedValueOnce(Response.json({ status: 'FINISHED' }))
+      .mockResolvedValueOnce(Response.json({ error: { message: 'test-grant' } }, { status: 502 }))
+      .mockResolvedValueOnce(Response.json({ status: 'IN_PROGRESS' }))
+      .mockResolvedValueOnce(Response.json({ status: 'PUBLISHED' }))
+      .mockResolvedValueOnce(Response.json({ id: '97' }))
+      .mockResolvedValueOnce(Response.json({ success: true, deleted_id: '97' }));
+    const story = await publishArticle({ heroImage, featured: 1 });
+    await drain(channels);
+    expect((await jobsFor(story.id))[0]?.lastError).toBe('Threads request failed, HTTP 502');
+    await articleService.unpublish(story.id);
+    const now = Date.now() + 70_000;
+    await drain(channels, new Date(now));
+    expect(fetchSpy).toHaveBeenCalledTimes(4);
+    expect((await channelPostsFor(story.id))[0]?.ref.submitted).toBe(true);
+    await drain(channels, new Date(now + 60_000));
+    expect(String(fetchSpy.mock.calls.at(-1)?.[0])).toEndWith('/97');
+    expect(fetchSpy.mock.calls.at(-1)?.[1]?.method).toBe('DELETE');
+    expect(await channelPostsFor(story.id)).toEqual([]);
+  });
+
+  it('never submits an expired or unready container, or resumes under a different account', async () => {
+    const { channels } = fixture();
+    unregister = registerChannels(channels);
+    const fetchSpy = graphMock()
+      .mockResolvedValueOnce(Response.json({ id: '74' }))
+      .mockResolvedValueOnce(Response.json({ status: 'EXPIRED' }));
+    const story = await publishArticle({ heroImage, featured: 1 });
+    await drain(channels);
+    const other = fixture({ ...enabled, THREADS_USER_ID: '124' });
+    await drain(other.channels, new Date(Date.now() + 70_000));
+    expect((await jobsFor(story.id))[0]?.lastError).toContain('reconciliation');
+    await articleService.unpublish(story.id);
+    await drain(channels, new Date(Date.now() + 210_000));
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(await channelPostsFor(story.id)).toEqual([]);
+  });
+
+  it('fences stale workers and rejects a checkpoint after the story has been withdrawn', async () => {
+    const { channels } = fixture();
+    unregister = registerChannels(channels);
+    const story = await publishArticle({ heroImage, featured: 1 });
+    const now = Date.now() + 1000;
+    const [first] = await claimDueJobs(new Date(now), 1, 1000);
+    const [next] = await claimDueJobs(new Date(now + 2000), 1, 1000);
+    if (!first || !next) throw new Error('missing lease');
+    await expect(saveDeliveryProgress(first, { submitted: true }, story.updatedAt)).rejects.toThrow(
+      'superseded',
+    );
+    await retryJob(first, 'old attempt', new Date(now));
+    await failJob(first, 'old attempt');
+    await completeJob(first);
+    expect((await jobsFor(story.id))[0]).toEqual(next);
+    await articleService.unpublish(story.id);
+    await expect(saveDeliveryProgress(next, { submitted: true }, story.updatedAt)).rejects.toThrow(
+      'changed',
+    );
+    expect(await channelPostsFor(story.id)).toEqual([]);
+  });
+
+  it('keeps a later publication safe from delayed withdrawals', async () => {
+    const story = await publishArticle();
+    const channel = 'threads:en';
+    await recordChannelPost(story.id, channel, { mediaId: '21' });
+    await enqueueJobs(getDb(), [{ articleId: story.id, channel, action: 'retract' }]);
+    const now = Date.now() + 1000;
+    const [first] = await claimDueJobs(new Date(now), 1, 1000);
+    if (!first) throw new Error('missing lease');
+    const post = await channelPostFor(story.id, channel, first);
+    if (!post) throw new Error('missing delivery');
+    const [next] = await claimDueJobs(new Date(now + 2000), 1, 1000);
+    if (!next) throw new Error('missing lease');
+    await removeChannelPost(story.id, channel, post.id);
+    await completeJob(next);
+    await recordChannelPost(story.id, channel, { mediaId: '22' });
+    expect(await channelPostFor(story.id, channel, first)).toBeNull();
+    await removeChannelPost(story.id, channel, post.id);
+    expect((await channelPostFor(story.id, channel))?.ref.mediaId).toBe('22');
+  });
+
+  it('does not forward private card URLs to Threads or include them in queued errors', async () => {
+    const { channels, storeImage } = fixture();
+    const fetchSpy = graphMock();
+    storeImage.mockResolvedValueOnce({ url: `${card}?access_token=test-grant`, variants: [] });
+    unregister = registerChannels(channels);
+    const story = await publishArticle({ heroImage, featured: 1 });
+    await drain(channels);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect((await jobsFor(story.id))[0]?.lastError).toBe(
+      'Threads could not prepare the article card',
     );
   });
 });

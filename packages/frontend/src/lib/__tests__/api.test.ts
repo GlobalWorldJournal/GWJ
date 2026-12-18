@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import type { PaginatedArticles } from '@gwj/shared-types';
-import { getArticles, ApiContractError, ApiRequestError } from '../api';
+import { getArticles, getArticleCard, ApiContractError, ApiRequestError } from '../api';
 
 const validPayload: PaginatedArticles = {
   data: [
@@ -45,6 +45,37 @@ describe('api', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('requests a private JPEG with a bearer header and an encoded article ID', async () => {
+    const card = new Blob(['card'], { type: 'image/jpeg' });
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, blob: async () => card });
+    vi.stubGlobal('fetch', fetchMock);
+    const signal = new AbortController().signal;
+    await expect(getArticleCard('private-token', 'id/1', signal)).resolves.toBe(card);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/admin\/articles\/id%2F1\/social-card\.jpg$/),
+      {
+        headers: { Authorization: 'Bearer private-token', Accept: 'image/jpeg' },
+        cache: 'no-store',
+        signal,
+      },
+    );
+  });
+
+  it('surfaces social card errors and refuses non-image or empty responses', async () => {
+    vi.stubGlobal(
+      'fetch',
+      mockFetchOnce({ error: 'Add a hero image' }, { ok: false, status: 422 }),
+    );
+    await expect(getArticleCard('token', 'a1')).rejects.toThrow('Add a hero image');
+    for (const blob of [
+      new Blob(['html'], { type: 'text/html' }),
+      new Blob([], { type: 'image/jpeg' }),
+    ]) {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, blob: async () => blob }));
+      await expect(getArticleCard('token', 'a1')).rejects.toThrow('JPEG');
+    }
   });
 
   it('parses a valid PaginatedArticles payload', async () => {

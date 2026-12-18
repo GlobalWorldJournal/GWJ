@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { CategorySchema } from './category';
-import { LanguageSchema } from './language';
+import { DEFAULT_LANGUAGE, LanguageSchema } from './language';
 import { stripCreditLines, stripPhotoCredit } from './photoCredit';
 
 /** Ordered content blocks that make up an article body. */
@@ -212,6 +212,19 @@ export type Article = z.infer<typeof ArticleSchema>;
 /** The article as the PUBLIC API serves it to readers (the same fields admins see). */
 export const PublicArticleSchema = ArticleSchema;
 export type PublicArticle = z.infer<typeof PublicArticleSchema>;
+
+/** Public links only. Social delivery references and account IDs stay on the server. */
+export const InstagramFeedQuerySchema = z
+  .object({ language: LanguageSchema.default(DEFAULT_LANGUAGE) })
+  .strict();
+export const InstagramFeedSchema = z.object({
+  data: z.array(
+    PublicArticleSchema.pick({ slug: true, title: true, category: true }).extend({
+      heroImage: HeroImageSchema.omit({ caption: true }).nullable(),
+    }),
+  ),
+});
+export type InstagramFeed = z.infer<typeof InstagramFeedSchema>;
 
 /**
  * Convert a title into a URL-safe slug.

@@ -51,6 +51,12 @@ const outOfBandSecret = z
   .transform((v) => (v.length === 0 || v === '-' || v === OUT_OF_BAND_PLACEHOLDER ? undefined : v))
   .optional();
 
+// Only an explicit "true" enables an edition. In particular, "false" is not truthy.
+const explicitOptIn = z
+  .string()
+  .transform((v) => v === 'true')
+  .optional();
+
 const DEFAULT_PORT = 4000;
 
 /** Default apex domain where the fediverse handles live (`@<user>@<domain>`). */
@@ -168,10 +174,31 @@ const EnvSchema = z.object({
 
   // --- Instagram distribution channels ---
   // Posted through the same Graph API as the linked Facebook Page, authorized
-  // by that Page's own token (FACEBOOK_PAGE_TOKEN(_ES) above) — only the
+  // by that Page's own token (FACEBOOK_PAGE_TOKEN per edition) — only the
   // Instagram Business account id is Instagram's own. OPTIONAL per edition.
   INSTAGRAM_ACCOUNT_ID: outOfBandSecret,
   INSTAGRAM_ACCOUNT_ID_ES: outOfBandSecret,
+  INSTAGRAM_ACCOUNT_ID_FR: outOfBandSecret,
+  FACEBOOK_PAGE_TOKEN_FR: outOfBandSecret,
+  INSTAGRAM_DELETE_USER_TOKEN: outOfBandSecret,
+  INSTAGRAM_DELETE_USER_TOKEN_ES: outOfBandSecret,
+  INSTAGRAM_DELETE_USER_TOKEN_FR: outOfBandSecret,
+  INSTAGRAM_FEATURED_ONLY: explicitOptIn.default('false'),
+
+  // Independent Threads grants. Never borrow a linked Page's or another edition's token.
+  THREADS_FEATURED_ONLY: z
+    .string()
+    .default('true')
+    .transform((v) => v !== 'false'),
+  THREADS_ENABLED: explicitOptIn,
+  THREADS_USER_ID: outOfBandSecret,
+  THREADS_ACCESS_TOKEN: outOfBandSecret,
+  THREADS_ENABLED_ES: explicitOptIn,
+  THREADS_USER_ID_ES: outOfBandSecret,
+  THREADS_ACCESS_TOKEN_ES: outOfBandSecret,
+  THREADS_ENABLED_FR: explicitOptIn,
+  THREADS_USER_ID_FR: outOfBandSecret,
+  THREADS_ACCESS_TOKEN_FR: outOfBandSecret,
 
   // --- Mention distribution channel ---
   // Unlike the static tokens above, Mention's own grant (an MCP OAuth

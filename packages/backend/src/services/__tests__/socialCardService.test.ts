@@ -1,6 +1,6 @@
 /**
  * Unit tests for the Instagram social-card compositor: real sharp renders
- * (no mocking — the whole point is proving the SVG text layer actually
+ * (no mocking — the whole point is proving the Pango text layer actually
  * composites and the wrap/truncate logic never overflows the card), decoded
  * back with sharp to assert the real output shape.
  */
@@ -42,10 +42,10 @@ describe('generateInstagramCard', () => {
       .toBuffer();
     const card = await generateInstagramCard({ photo, headline: 'Stock markets' });
 
-    // Isolate the mark for a one-line headline, excluding both the label and the story.
+    // The monogram occupies the same corner regardless of headline length.
     // A missing embedded SVG would leave just a dark gradient in this region.
     const mark = await sharp(card)
-      .extract({ left: 72, top: 1104, width: 76, height: 48 })
+      .extract({ left: 68, top: 68, width: 116, height: 73 })
       .greyscale()
       .raw()
       .toBuffer();
@@ -53,6 +53,36 @@ describe('generateInstagramCard', () => {
     const dark = mark.filter((value) => value < 115);
     expect(white.length).toBeGreaterThan(mark.length * 0.3);
     expect(dark.length).toBeGreaterThan(mark.length * 0.3);
+  });
+
+  it('keeps even an unbroken, wide headline inside the photo margins', async () => {
+    const card = await generateInstagramCard({
+      photo: await fixturePhoto(),
+      headline: 'W'.repeat(512),
+    });
+    const strip = await sharp(card)
+      .extract({ left: 0, top: 760, width: CARD_WIDTH, height: 550 })
+      .greyscale()
+      .raw()
+      .toBuffer();
+    const ink = strip.filter((value) => value > 225);
+    expect(ink.length).toBeGreaterThan(12000);
+    const outside = strip.some((value, i) => {
+      const x = i % CARD_WIDTH;
+      return value > 225 && (x < 64 || x >= CARD_WIDTH - 64 || i >= CARD_WIDTH * 493);
+    });
+    expect(outside).toBe(false);
+  });
+
+  it('normalizes newlines and handles French and Spanish characters as plain text', async () => {
+    const photo = await fixturePhoto();
+    const title = 'Élysée & España <hoy> «éxito»';
+    const normal = await generateInstagramCard({ photo, headline: title });
+    const pasted = await generateInstagramCard({
+      photo,
+      headline: `   ${title.replace(' ', '\n\t')} `,
+    });
+    expect(pasted.equals(normal)).toBe(true);
   });
 
   it('wraps a long headline onto multiple lines without throwing or overflowing', async () => {
@@ -72,7 +102,7 @@ describe('generateInstagramCard', () => {
     expect(meta.height).toBe(CARD_HEIGHT);
   });
 
-  it('renders headlines containing XML-sensitive characters without corrupting the SVG', async () => {
+  it('renders headlines containing XML-sensitive characters without corrupting the markup', async () => {
     const headline = `Markets "Rally" & Slide as <Fed> Weighs Rates — It's Chaos`;
     const card = await generateInstagramCard({ photo: await fixturePhoto(), headline });
     const meta = await sharp(card).metadata();

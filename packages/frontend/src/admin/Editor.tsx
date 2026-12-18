@@ -30,6 +30,7 @@ import { CorrectionsPanel } from './editor/CorrectionsPanel';
 import { BodyEditor } from './editor/BodyEditor';
 import { useUnsavedChangesGuard } from './editor/useUnsavedChangesGuard';
 import { HistoryPanel } from './editor/HistoryPanel';
+import { SocialCardPanel } from './editor/SocialCardPanel';
 import { TranslationsPanel } from './editor/TranslationsPanel';
 
 interface EditorForm {
@@ -508,6 +509,19 @@ function EditorForm({ initial, article }: EditorFormProps) {
             <Field label="Social image URL (defaults to the hero image)">
               <TextInput value={form.ogImage} onChange={(value) => update('ogImage', value)} />
             </Field>
+            {saved?.heroImage && token && !dirty && !busy && !heroUpload.isPending ? (
+              <SocialCardPanel
+                key={`${saved.id}-${saved.updatedAt}`}
+                article={saved}
+                token={token}
+              />
+            ) : (
+              <p className="text-[0.85rem] text-ink-soft">
+                {form.heroImage
+                  ? 'Save the article to preview its Instagram and Threads card.'
+                  : 'Add a hero image and save the article to preview its Instagram and Threads card.'}
+              </p>
+            )}
           </div>
         </fieldset>
 
@@ -518,8 +532,10 @@ function EditorForm({ initial, article }: EditorFormProps) {
             <HistoryPanel
               articleId={saved.id}
               onRestored={(restored) => {
+                const restoredForm = formFromArticle(restored);
                 setSaved(restored);
-                setForm(formFromArticle(restored));
+                setForm(restoredForm);
+                setBaseline(restoredForm);
               }}
             />
           </>

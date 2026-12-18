@@ -218,3 +218,29 @@ resource "aws_ssm_parameter" "mention_oauth_seal_key" {
     ignore_changes = [value]
   }
 }
+
+# Provision empty slots only. Access and refresh of the actual grants happen
+# out of band. Threads additionally needs the matching edition enabled in ECS.
+resource "aws_ssm_parameter" "social_grant" {
+  for_each = toset([
+    "INSTAGRAM_DELETE_USER_TOKEN",
+    "INSTAGRAM_DELETE_USER_TOKEN_ES",
+    "INSTAGRAM_DELETE_USER_TOKEN_FR",
+    "INSTAGRAM_ACCOUNT_ID_FR",
+    "FACEBOOK_PAGE_TOKEN_FR",
+    "THREADS_USER_ID",
+    "THREADS_ACCESS_TOKEN",
+    "THREADS_USER_ID_ES",
+    "THREADS_ACCESS_TOKEN_ES",
+    "THREADS_USER_ID_FR",
+    "THREADS_ACCESS_TOKEN_FR",
+  ])
+
+  name  = "/gwj/${each.key}"
+  type  = "SecureString"
+  value = "set-out-of-band"
+
+  lifecycle {
+    ignore_changes = [value]
+  }
+}

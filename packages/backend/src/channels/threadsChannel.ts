@@ -1,0 +1,245 @@
+import { articlePublicUrl, LanguageSchema, type Article, type Language } from '@gwj/shared-types';
+import { z } from 'zod';
+import type { Env } from '../env';
+import { publicCardUrl, renderArticleCard } from '../services/articleCardService';
+import type { UploadService } from '../services/uploadService';
+import type { PublishChannel } from './types';
+
+const GRAPH = 'https://graph.threads.com/v1.0';
+const POST_LIMIT = 500;
+const ALT_LIMIT = 1_000;
+const REQUEST_TIMEOUT_MS = 10_000;
+const id = z.string().regex(/^[1-9]\d*$/);
+const containerSchema = z.object({
+  accountId: id,
+  language: LanguageSchema,
+  containerId: id,
+  revision: z.string().min(1),
+  submitted: z.boolean(),
+});
+type Container = z.infer<typeof containerSchema>;
+type Account = { accountId: string; token: string };
+type CardStore = Pick<UploadService, 'storeImage'>;
+
+function parseContainer(
+  ref: Record<string, unknown>,
+  account: Account,
+  language: Language,
+): Container {
+  const result = containerSchema.safeParse(ref);
+  if (
+    !result.success ||
+    result.data.accountId !== account.accountId ||
+    result.data.language !== language
+  ) {
+    throw new Error('Threads delivery does not match this account, reconciliation required');
+  }
+  return result.data;
+}
+
+/** Threads counts emoji by UTF-8 bytes. Keep whole graphemes and a complete canonical URL. */
+function fit(text: string, limit: number): string {
+  if (Buffer.byteLength(text) <= limit) return text;
+  let remaining = limit - Buffer.byteLength('…');
+  let result = '';
+  for (const { segment } of new Intl.Segmenter().segment(text)) {
+    remaining -= Buffer.byteLength(segment);
+    if (remaining < 0) break;
+    result += segment;
+  }
+  return `${result.trimEnd()}…`;
+}
+
+function caption(article: Article, domain: string) {
+  const url = articlePublicUrl(domain, article.language, article.slug);
+  if (/[?#@\\\s]/.test(domain)) throw new Error('Threads requires a public article domain');
+  const budget = POST_LIMIT - Buffer.byteLength(`\n\n${url}`);
+  if (budget < 4) throw new Error('Threads article URL exceeds post budget');
+  const title = article.title.trim();
+  const deck = article.deck?.trim();
+  const full = deck && deck !== title ? `${title}\n\n${deck}` : title;
+  const description = article.heroImage?.alt?.trim() || article.heroImage?.caption?.trim();
+  const photo = description && description !== title ? description : '';
+  const reserved = photo
+    ? Math.min(Buffer.byteLength(photo), ALT_LIMIT / 2) + Buffer.byteLength(' — ')
+    : 0;
+  return {
+    text: [Buffer.byteLength(full) <= budget ? full : fit(title, budget), url].join('\n\n'),
+    alt_text: fit([fit(title, ALT_LIMIT - reserved), photo].filter(Boolean).join(' — '), ALT_LIMIT),
+  };
+}
+
+/** Errors end up in channel_jobs and logs. Keep credentials and remote messages out of both. */
+async function graph(
+  account: Account,
+  method: 'GET' | 'POST' | 'DELETE',
+  path: string,
+  fields?: Record<string, string>,
+): Promise<Record<string, unknown>> {
+  let response: Response;
+  try {
+    response = await fetch(GRAPH + path, {
+      method,
+      headers: { Authorization: `Bearer ${account.token}` },
+      body: fields ? new URLSearchParams(fields) : undefined,
+      redirect: 'error',
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch {
+    throw new Error('Threads network request failed');
+  }
+  if (!response.ok) throw new Error(`Threads request failed, HTTP ${response.status}`);
+  try {
+    const data = z.record(z.unknown()).parse(await response.json());
+    if (!data.error) return data;
+  } catch {
+    throw new Error('Threads returned an unreadable response');
+  }
+  throw new Error('Threads returned an error');
+}
+
+function responseId(data: Record<string, unknown>): string {
+  const parsed = id.safeParse(data.id);
+  if (!parsed.success) throw new Error('Threads returned no valid ID');
+  return parsed.data;
+}
+
+async function statusOf(account: Account, containerId: string): Promise<unknown> {
+  const status = await graph(account, 'GET', `/${containerId}?fields=status`);
+  if (status.id !== undefined && status.id !== containerId) {
+    throw new Error('Threads returned a different container');
+  }
+  return status.status;
+}
+
+async function publishContainer(account: Account, containerId: string): Promise<string> {
+  const result = await graph(account, 'POST', `/${account.accountId}/threads_publish`, {
+    creation_id: containerId,
+  });
+  return responseId(result);
+}
+
+/**
+ * A previous POST may have succeeded even after a timeout. Meta documents that
+ * only a PUBLISHED container can be replayed to retrieve the existing post ID.
+ * https://developers.facebook.com/documentation/threads/troubleshooting
+ */
+async function recoverMediaId(account: Account, containerId: string): Promise<string> {
+  if ((await statusOf(account, containerId)) !== 'PUBLISHED') {
+    throw new Error('Threads publication unconfirmed, reconciliation required');
+  }
+  return publishContainer(account, containerId);
+}
+
+function threadsChannel(
+  env: Env,
+  language: Language,
+  account: Account | undefined,
+  upload: CardStore,
+  render: typeof renderArticleCard,
+): PublishChannel {
+  return {
+    name: `threads:${language}`,
+    platform: 'threads',
+    usesCheckpoints: true,
+    servesLanguage: (edition) => edition === language,
+    isEnabled: () => Boolean(account),
+    // Threads offers no edit of an existing image post. Never repost on an article edit.
+    async publish(article, { pending, checkpoint }) {
+      if (!account || article.language !== language || article.status !== 'published') {
+        if (pending) throw new Error('Threads delivery cannot resume under current configuration');
+        return;
+      }
+      const { accountId } = account;
+      let state = pending && parseContainer(pending, account, language);
+      if (state?.submitted) {
+        return { accountId, language, mediaId: await recoverMediaId(account, state.containerId) };
+      }
+      if (!pending && env.THREADS_FEATURED_ONLY !== false && !(article.featured > 0)) return;
+      if (!article.heroImage?.url) return;
+      if (!checkpoint) throw new Error('Threads publishing requires a durable outbox');
+      // An edited story can safely replace a container that was never submitted.
+      if (!state || state.revision !== article.updatedAt) {
+        const message = caption(article, env.FEDIVERSE_DOMAIN);
+        let imageUrl: string;
+        try {
+          const jpeg = await render(article, env.CDN_BASE_URL);
+          const stored = await upload.storeImage(
+            jpeg,
+            'threads-card.jpg',
+            'image/jpeg',
+            'social-cards/',
+          );
+          imageUrl = publicCardUrl(stored.url, env.CDN_BASE_URL);
+        } catch {
+          throw new Error('Threads could not prepare the article card');
+        }
+        const container = await graph(account, 'POST', `/${accountId}/threads`, {
+          media_type: 'IMAGE',
+          is_carousel_item: 'false',
+          image_url: imageUrl,
+          ...message,
+        });
+        state = {
+          accountId,
+          language,
+          containerId: responseId(container),
+          revision: article.updatedAt,
+          submitted: false,
+        };
+        await checkpoint(state);
+      }
+      // Probe once per outbox pass. Backoff gives Meta time without blocking other channels.
+      const status = await statusOf(account, state.containerId);
+      if (status !== 'FINISHED') throw new Error('Threads container not ready to publish');
+      await checkpoint({ ...state, submitted: true });
+      return { accountId, language, mediaId: await publishContainer(account, state.containerId) };
+    },
+    async retract(ref) {
+      if (!account || account.accountId !== ref.accountId || ref.language !== language) {
+        throw new Error('Threads withdrawal requires the original account');
+      }
+      let mediaId: string;
+      if (ref._pendingDeliveryId !== undefined) {
+        const state = parseContainer(ref, account, language);
+        if (!state.submitted) return;
+        mediaId = await recoverMediaId(account, state.containerId);
+      } else {
+        mediaId = responseId({ id: ref.mediaId });
+      }
+      const result = await graph(account, 'DELETE', `/${mediaId}`);
+      if (result.success !== true || result.deleted_id !== mediaId) {
+        throw new Error('Threads withdrawal unconfirmed');
+      }
+    },
+  };
+}
+
+/** Independent opt-in per edition, including credentials. Never share a destination by mistake. */
+export function threadsChannels(
+  env: Env,
+  upload: CardStore,
+  render = renderArticleCard,
+): PublishChannel[] {
+  const editions = [
+    ['en', env.THREADS_ENABLED, env.THREADS_USER_ID, env.THREADS_ACCESS_TOKEN],
+    ['es', env.THREADS_ENABLED_ES, env.THREADS_USER_ID_ES, env.THREADS_ACCESS_TOKEN_ES],
+    ['fr', env.THREADS_ENABLED_FR, env.THREADS_USER_ID_FR, env.THREADS_ACCESS_TOKEN_FR],
+  ] as const;
+  return editions.map(([language, enabled, accountId, token]) => {
+    const shared = editions.some(
+      ([other, active, user, grant]) =>
+        other !== language && active && (user === accountId || grant === token),
+    );
+    const account =
+      enabled === true &&
+      !shared &&
+      accountId &&
+      id.safeParse(accountId).success &&
+      token &&
+      !/\s/.test(token)
+        ? { accountId, token }
+        : undefined;
+    return threadsChannel(env, language, account, upload, render);
+  });
+}

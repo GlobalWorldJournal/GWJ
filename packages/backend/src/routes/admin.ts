@@ -36,6 +36,7 @@ import {
 } from '@gwj/shared-types';
 import { validateImageBuffer, type ValidateImageOptions } from '@gwj/shared-types/image-validation';
 import { adCampaignService } from '../services/adCampaignService';
+import { renderArticleCard } from '../services/articleCardService';
 import { articleService } from '../services/articleService';
 import { takedownService } from '../services/takedownService';
 import { beginAuthorization } from '../channels/mentionOauthService';
@@ -167,6 +168,15 @@ export function createAdminRouter(
   router.get('/articles/:id', async (req: Request, res: Response) => {
     const article = await articleService.getById(requireParam(req, 'id'));
     res.json(article);
+  });
+
+  router.get('/articles/:id/social-card.jpg', async (req: Request, res: Response) => {
+    const article = await articleService.getById(requireParam(req, 'id'));
+    const card = await renderArticleCard(article, env.CDN_BASE_URL, remoteImage);
+    res
+      .type('image/jpeg')
+      .set('Content-Disposition', `inline; filename="gwj-${article.id}.jpg"`)
+      .send(card);
   });
 
   router.patch(

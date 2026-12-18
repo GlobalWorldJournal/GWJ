@@ -28,8 +28,9 @@ export function editionUrl(siteUrl: string, lang: Language, relPath: string): st
   return `${siteUrl}${prefix}${relPath}`;
 }
 
-/** Pages reached only from an emailed link (it carries a one-time token): never indexed. */
+/** Profile links and one-time newsletter actions stay out of search results. */
 export const UNINDEXED_STATIC_PATHS: ReadonlySet<string> = new Set([
+  '/instagram',
   '/newsletter/confirm',
   '/newsletter/unsubscribe',
 ]);

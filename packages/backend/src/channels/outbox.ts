@@ -1,7 +1,12 @@
 import { errorFields, logger } from '../logger';
 import { findArticleById, rowToArticle } from '../db/repositories/articleRepository';
 import type { ChannelJobRow } from '../db/schema/channelJobs';
-import { channelPostFor, recordChannelPost, removeChannelPost } from './channelPosts';
+import {
+  channelPostFor,
+  recordChannelPost,
+  removeChannelPost,
+  saveDeliveryProgress,
+} from './channelPosts';
 import { claimDueJobs, completeJob, failJob, retryJob } from './jobRepository';
 import type { PublishChannel } from './types';
 
@@ -24,9 +29,19 @@ export function backoffMs(attempts: number): number {
 /** Carry out one job against its channel. Throws on a failure worth retrying. */
 async function runJob(job: ChannelJobRow, channel: PublishChannel): Promise<void> {
   if (job.action === 'retract') {
-    const post = await channelPostFor(job.articleId, job.channel);
-    if (post && channel.retract) await channel.retract(post.ref);
-    await removeChannelPost(job.articleId, job.channel);
+    // A very late worker must neither retract nor forget a subsequent republication.
+    const post = await channelPostFor(
+      job.articleId,
+      job.channel,
+      channel.usesCheckpoints ? job : undefined,
+    );
+    if (!post) return;
+    if (channel.retract) await channel.retract(post.ref);
+    await removeChannelPost(
+      job.articleId,
+      job.channel,
+      channel.usesCheckpoints ? post.id : undefined,
+    );
     return;
   }
   // publish/update act on the article as it is NOW: a story unpublished, deleted
@@ -36,14 +51,28 @@ async function runJob(job: ChannelJobRow, channel: PublishChannel): Promise<void
   if (!row || row.status !== 'published' || !channel.servesLanguage(row.language)) return;
   const article = rowToArticle(row);
   const post = await channelPostFor(job.articleId, job.channel);
+  const pending = channel.usesCheckpoints && post?.ref._pendingDeliveryId !== undefined;
   if (job.action === 'publish') {
     // Already posted (a retry after the post was recorded): nothing to redo.
-    if (post) return;
+    if (post && !pending) return;
+    if (channel.usesCheckpoints) {
+      if (post && post.ref._pendingDeliveryId !== job.id) {
+        throw new Error('Unresolved earlier delivery, reconciliation required');
+      }
+      const ref = await channel.publish(article, {
+        deliveryId: job.id,
+        pending: post?.ref,
+        checkpoint: (progress) => saveDeliveryProgress(job, progress, article.updatedAt),
+      });
+      if (ref) await saveDeliveryProgress(job, ref);
+      else if (post) throw new Error('Unresolved delivery, reconciliation required');
+      return;
+    }
     const ref = await channel.publish(article, { deliveryId: job.id });
     if (ref) await recordChannelPost(job.articleId, job.channel, ref);
     return;
   }
-  if (!post || !channel.update) return;
+  if (!post || pending || !channel.update) return;
   const replaced = await channel.update(article, post.ref);
   if (replaced) await recordChannelPost(job.articleId, job.channel, replaced);
 }
@@ -72,21 +101,22 @@ export async function processDueJobs(
       logger.error('channel job failed: unknown channel', meta);
       continue;
     }
+    const attempt = channel.usesCheckpoints ? job : job.id;
     try {
       await runJob(job, channel);
-      await completeJob(job.id);
+      await completeJob(attempt);
       logger.info('channel job done', { ...meta, attempts: job.attempts });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       if (job.attempts >= MAX_ATTEMPTS) {
-        await failJob(job.id, message);
+        await failJob(attempt, message);
         logger.error('channel job failed for good', {
           ...meta,
           attempts: job.attempts,
           ...errorFields(err),
         });
       } else {
-        await retryJob(job.id, message, new Date(now.getTime() + backoffMs(job.attempts)));
+        await retryJob(attempt, message, new Date(now.getTime() + backoffMs(job.attempts)));
         logger.warn('channel job failed; will retry', {
           ...meta,
           attempts: job.attempts,

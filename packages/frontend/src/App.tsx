@@ -29,6 +29,7 @@ const AuthorPage = lazy(() =>
   import('./pages/AuthorPage').then((m) => ({ default: m.AuthorPage })),
 );
 const TagPage = lazy(() => import('./pages/TagPage').then((m) => ({ default: m.TagPage })));
+const Instagram = lazy(() => import('./pages/Instagram').then((m) => ({ default: m.Instagram })));
 const Search = lazy(() => import('./pages/Search').then((m) => ({ default: m.Search })));
 const Category = lazy(() => import('./pages/Category').then((m) => ({ default: m.Category })));
 const AdminApp = lazy(() => import('./admin/AdminApp').then((m) => ({ default: m.AdminApp })));
@@ -97,6 +98,7 @@ const Video = lazy(() => import('./pages/static/Video').then((m) => ({ default: 
 // Footer/static pages. Single-segment static paths out-rank the dynamic
 // `:category` route in React Router, so these resolve correctly.
 const STATIC_PAGES: { path: string; element: ReactElement; rail?: false }[] = [
+  { path: 'instagram', element: <Instagram />, rail: false },
   { path: 'about', element: <AboutUs /> },
   { path: 'careers', element: <Careers /> },
   { path: 'advertise', element: <Advertise /> },
