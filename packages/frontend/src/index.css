@@ -10,7 +10,7 @@
   --font-label: "Libre Franklin Variable", "Helvetica Neue", Arial, sans-serif;
   --font-body: "PT Serif", Georgia, "Times New Roman", serif;
 
-  --color-ink: #111111;
+  --color-ink: #0c0d0f;
   --color-ink-soft: #333333;
   --color-paper: #ffffff;
   --color-accent: #b31217;
@@ -70,13 +70,6 @@
     font-weight: 800;
     line-height: 1.08;
     letter-spacing: -0.01em;
-  }
-
-  /* Double rule used under the masthead */
-  .rule-double {
-    border-top: 3px solid var(--color-ink);
-    border-bottom: 1px solid var(--color-ink);
-    height: 4px;
   }
 
   /* Drop-cap-friendly serif prose for article bodies */

@@ -252,6 +252,16 @@ describe('ActivityPub Actor — edition vs writer', () => {
     expect(res.body.type).toBe('Service');
     expect(res.body.preferredUsername).toBe(NEWS);
     expect(res.body.name).toBe('The Global World Journal');
+    expect(res.body.icon).toEqual({
+      type: 'Image',
+      mediaType: 'image/png',
+      url: `${ORIGIN}/brand/avatar.png`,
+    });
+    expect(res.body.image).toEqual({
+      type: 'Image',
+      mediaType: 'image/png',
+      url: `${ORIGIN}/brand/banner.png`,
+    });
     expect(res.body.url).toBe(ORIGIN);
     expect(res.body.inbox).toBe(`${newsId}/inbox`);
     expect(res.body.endpoints.sharedInbox).toBe(`${ORIGIN}/inbox`);
@@ -281,6 +291,8 @@ describe('ActivityPub Actor — edition vs writer', () => {
     // icon is the pre-generated CDN avatar keyed by fediUsername.
     expect(res.body.icon.url).toBe(`${CDN_BASE}/writers/${WRITER_USERNAME}.png`);
     expect(res.body.icon.mediaType).toBe('image/png');
+    expect(res.body.image.url).toBe(`${ORIGIN}/brand/banner.png`);
+    expect(res.body.image.mediaType).toBe('image/png');
     expect(res.body.summary).toContain('Markets');
     expect(res.body.publicKey.id).toBe(`${writerId}#main-key`);
   });

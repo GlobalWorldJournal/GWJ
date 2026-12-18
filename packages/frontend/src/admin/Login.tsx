@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
+import { Wordmark } from '../components/Wordmark';
 import { login } from '../lib/api';
 import { useAuth } from './useAuth';
 
@@ -25,7 +26,9 @@ export function Login() {
 
   return (
     <div className="mx-auto flex min-h-screen max-w-sm flex-col justify-center px-4">
-      <p className="kicker text-center">The Global World Journal</p>
+      <div className="mb-4 border-b border-ink pb-4">
+        <Wordmark />
+      </div>
       <h1 className="headline mt-1 mb-8 text-center text-3xl text-ink">Newsroom Sign In</h1>
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">

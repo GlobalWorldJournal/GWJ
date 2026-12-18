@@ -8,7 +8,7 @@ import { describe, expect, it } from 'bun:test';
 import sharp from 'sharp';
 import { CARD_HEIGHT, CARD_WIDTH, generateInstagramCard } from '../socialCardService';
 
-/** A real, decodable photo-ish JPEG fixture — a gradient, not a flat fill, so a visible scrim is measurable against it. */
+/** A flat JPEG makes the darkening from the gradient measurable. */
 async function fixturePhoto(width = 1600, height = 1000): Promise<Buffer> {
   return sharp({
     create: {
@@ -32,6 +32,27 @@ describe('generateInstagramCard', () => {
     expect(meta.format).toBe('jpeg');
     expect(meta.width).toBe(CARD_WIDTH);
     expect(meta.height).toBe(CARD_HEIGHT);
+  });
+
+  it('renders the white monogram with contrast even over a white photograph', async () => {
+    const photo = await sharp({
+      create: { width: CARD_WIDTH, height: CARD_HEIGHT, channels: 3, background: '#ffffff' },
+    })
+      .jpeg()
+      .toBuffer();
+    const card = await generateInstagramCard({ photo, headline: 'Stock markets' });
+
+    // Isolate the mark for a one-line headline, excluding both the label and the story.
+    // A missing embedded SVG would leave just a dark gradient in this region.
+    const mark = await sharp(card)
+      .extract({ left: 72, top: 1104, width: 76, height: 48 })
+      .greyscale()
+      .raw()
+      .toBuffer();
+    const white = mark.filter((value) => value > 225);
+    const dark = mark.filter((value) => value < 115);
+    expect(white.length).toBeGreaterThan(mark.length * 0.3);
+    expect(dark.length).toBeGreaterThan(mark.length * 0.3);
   });
 
   it('wraps a long headline onto multiple lines without throwing or overflowing', async () => {

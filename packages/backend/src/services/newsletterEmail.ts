@@ -3,7 +3,7 @@ import { escapeHtml } from '../activitypub/documents';
 import { NEWSLETTER_COPY } from './newsletterCopy';
 import type { EmailMessage } from './emailSender';
 
-const INK = '#111111';
+const INK = '#0C0D0F';
 const MUTED = '#666666';
 const ACCENT = '#b31217';
 const RULE = '#cccccc';
@@ -13,13 +13,23 @@ const SANS = "'Helvetica Neue', Helvetica, Arial, sans-serif";
 /** Stories in one issue: a lead and the briefs under it. */
 export const DIGEST_MAX_STORIES = 8;
 
-function shell(language: Language, title: string, inner: string, footer: string): string {
+function shell(
+  language: Language,
+  origin: string,
+  title: string,
+  inner: string,
+  footer: string,
+): string {
+  // A white-backed PNG keeps the wordmark readable in clients without SVG support.
+  const masthead = escapeHtml(`${origin}/brand/masthead.png`);
   return `<!doctype html>
 <html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title></head>
 <body style="margin:0;background:#f4f4f4;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f4;"><tr><td align="center" style="padding:16px;">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;">
-<tr><td style="padding:24px 24px 12px;border-bottom:3px double ${INK};text-align:center;font-family:${SERIF};font-size:26px;font-weight:bold;color:${INK};">The Global World Journal</td></tr>
+<tr><td style="padding:24px 24px 12px;border-bottom:3px double ${INK};text-align:center;font-family:${SERIF};font-size:26px;font-weight:bold;color:${INK};">
+<img src="${masthead}" alt="The Global World Journal" width="552" style="display:block;width:100%;max-width:552px;height:auto;margin:0 auto;border:0;">
+</td></tr>
 ${inner}
 <tr><td style="padding:16px 24px 24px;border-top:1px solid ${RULE};font-family:${SANS};font-size:12px;line-height:1.5;color:${MUTED};">${footer}</td></tr>
 </table></td></tr></table></body></html>`;
@@ -34,13 +44,18 @@ export function renderConfirmationEmail(
   const copy = NEWSLETTER_COPY[language];
   const inner = `<tr><td style="padding:24px;font-family:${SERIF};font-size:17px;line-height:1.5;color:${INK};">
 <p style="margin:0 0 20px;">${escapeHtml(copy.confirmIntro)}</p>
-<p style="margin:0 0 20px;"><a href="${escapeHtml(confirmUrl)}" style="display:inline-block;background:${INK};color:#ffffff;font-family:${SANS};font-size:13px;letter-spacing:0.1em;text-transform:uppercase;text-decoration:none;padding:12px 22px;">${escapeHtml(copy.confirmButton)}</a></p>
-<p style="margin:0;font-family:${SANS};font-size:13px;color:${MUTED};">${escapeHtml(copy.confirmIgnore)}</p>
+<p style="margin:0;"><a href="${escapeHtml(confirmUrl)}" style="display:inline-block;background:${INK};color:#ffffff;font-family:${SANS};font-size:13px;letter-spacing:0.1em;text-transform:uppercase;text-decoration:none;padding:12px 22px;">${escapeHtml(copy.confirmButton)}</a></p>
 </td></tr>`;
   return {
     to,
     subject: copy.confirmSubject,
-    html: shell(language, copy.confirmSubject, inner, escapeHtml(copy.confirmIgnore)),
+    html: shell(
+      language,
+      new URL(confirmUrl).origin,
+      copy.confirmSubject,
+      inner,
+      escapeHtml(copy.confirmIgnore),
+    ),
     text: `${copy.confirmIntro}\n\n${copy.confirmButton}: ${confirmUrl}\n\n${copy.confirmIgnore}\n`,
   };
 }
@@ -64,6 +79,9 @@ export function renderDigestEmail(input: DigestInput): EmailMessage {
   const lead = articles[0];
   const subject = lead ? `${copy.digestName}: ${lead.title}` : copy.digestName;
 
+  const heading = `<tr><td style="padding:18px 24px 0;text-align:center;">
+<h1 style="margin:0;font-family:${SERIF};font-size:24px;color:${INK};">${escapeHtml(copy.digestName)}</h1>
+</td></tr>`;
   const rows = articles
     .map((article, index) => {
       const url = escapeHtml(link(article));
@@ -84,13 +102,14 @@ ${image}<p style="margin:0 0 4px;font-family:${SANS};font-size:11px;letter-spaci
 
   const footer = `${escapeHtml(copy.digestFooter)} <a href="${escapeHtml(input.unsubscribePageUrl)}" style="color:${MUTED};">${escapeHtml(copy.unsubscribe)}</a>`;
   const text =
+    `The Global World Journal\n${copy.digestName}\n\n` +
     articles.map((a) => `${a.title}\n${a.deck ? `${a.deck}\n` : ''}${link(a)}\n`).join('\n') +
     `\n${copy.digestFooter}\n${copy.unsubscribe}: ${input.unsubscribePageUrl}\n`;
 
   return {
     to: input.to,
     subject,
-    html: shell(language, subject, rows, footer),
+    html: shell(language, `https://${domain}`, subject, heading + rows, footer),
     text,
     headers: {
       'List-Unsubscribe': `<${input.unsubscribeApiUrl}>`,

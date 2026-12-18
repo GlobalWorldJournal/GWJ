@@ -29,6 +29,9 @@ describe('confirmation email', () => {
     expect(mail.html).toContain('href="https://x.test/es/newsletter/confirm?token=t"');
     expect(mail.text).toContain('https://x.test/es/newsletter/confirm?token=t');
     expect(mail.html).toContain('lang="es"');
+    expect(mail.html).toContain('src="https://x.test/brand/masthead.png"');
+    expect(mail.html).toContain('alt="The Global World Journal"');
+    expect(mail.html.match(/Si no lo has pedido tú/g)).toHaveLength(1);
   });
 });
 
@@ -40,6 +43,20 @@ describe('digest email', () => {
     unsubscribePageUrl: 'https://globalworldjournal.com/fr/newsletter/unsubscribe?token=T',
     unsubscribeApiUrl: 'https://api.globalworldjournal.com/api/newsletter/unsubscribe?token=T',
   };
+
+  it('places the masthead above the localized issue title, even without a photo', () => {
+    const mail = renderDigestEmail({
+      ...base,
+      domain: 'paper.example.test',
+      articles: [article({ heroImage: undefined })],
+    });
+    const masthead = mail.html.indexOf('src="https://paper.example.test/brand/masthead.png"');
+    const heading = mail.html.indexOf('>Le point du matin</h1>');
+    expect(masthead).toBeGreaterThan(0);
+    expect(heading).toBeGreaterThan(masthead);
+    expect(mail.html.indexOf('/fr/article/markets-rally')).toBeGreaterThan(heading);
+    expect(mail.text).toStartWith('The Global World Journal\nLe point du matin\n');
+  });
 
   it('leads with the top story, links each article in its edition and escapes content', () => {
     const mail = renderDigestEmail({

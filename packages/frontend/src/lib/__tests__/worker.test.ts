@@ -51,7 +51,73 @@ function apiPage(data: unknown[]) {
 }
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe('worker brand and editorial images', () => {
+  it('serves the same publisher logo and share card under every edition', async () => {
+    for (const path of ['/', '/es', '/fr']) {
+      const env = makeEnv();
+      const origin = 'https://preview.example.test';
+      env.SITE_URL = `${origin}/`;
+      const html = await (await get(path, env)).text();
+      expect(html).toContain(
+        `"logo":{"@type":"ImageObject","url":"${origin}/brand/avatar.png","width":1080,"height":1080}`,
+      );
+      expect(html).toContain(`property="og:image" content="${origin}/brand/share.png"`);
+      expect(html).toContain(`name="twitter:image" content="${origin}/brand/share.png"`);
+      expect(html).toContain('property="og:image:width" content="1200"');
+      expect(html).toContain('property="og:image:height" content="630"');
+      expect(html).toContain('name="twitter:card" content="summary_large_image"');
+    }
+  });
+
+  it('keeps a text-only story and its feed free of share artwork', async () => {
+    const story = apiArticle({ slug: 'text-only' });
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.json(story))
+        .mockResolvedValueOnce(Response.json(apiPage([story]))),
+    );
+    const html = await (await get('/article/text-only')).text();
+    expect(html).toContain(`property="og:image" content="${SITE}/brand/share.png"`);
+    expect(html).toContain(`"logo":{"@type":"ImageObject","url":"${SITE}/brand/avatar.png"`);
+    expect(html).not.toContain('"image":[');
+    expect(html).not.toContain('<figure>');
+    expect(html).not.toContain('rel="preload"');
+    const feed = await (await get('/feed.xml')).text();
+    expect(feed).not.toContain('/brand/');
+    expect(feed).not.toContain('<media:content');
+  });
+
+  it('shares the hero and its escaped description when no separate card is set', async () => {
+    const hero = { url: 'https://cdn.example.test/hero.webp', alt: 'A "$&" sign' };
+    const story = apiArticle({ slug: 'photo', heroImage: hero, seo: { ogImage: '' } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(story)));
+    const html = await (await get('/article/photo')).text();
+    expect(html).toContain(`property="og:image" content="${hero.url}"`);
+    expect(html).toContain('name="twitter:image:alt" content="A &quot;$&amp;&quot; sign"');
+    expect(html).toContain(
+      '<figure><img src="https://cdn.example.test/hero.webp" alt="A &quot;$&amp;&quot; sign"',
+    );
+    expect(html).toContain(JSON.stringify(hero.alt));
+    expect(html).not.toContain('/brand/share.png');
+  });
+
+  it('preserves the asset URL, MIME type and cache policy without loading the SPA', async () => {
+    for (const path of ['/brand/gwj.svg?lang=es', '/favicon.svg?v=2', '/brand/masthead.svg']) {
+      const env = makeEnv();
+      const asset = new Response('<svg/>', {
+        headers: { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=86400' },
+      });
+      env.ASSETS.fetch.mockResolvedValue(asset);
+      expect(await get(path, env)).toBe(asset);
+      expect(env.ASSETS.fetch.mock.calls[0]?.[0].url).toBe(`${SITE}${path}`);
+    }
+  });
 });
 
 describe('worker locale parsing', () => {
@@ -118,7 +184,10 @@ describe('worker locale parsing', () => {
     });
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValue(new Response(JSON.stringify(article), { status: 200 })),
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.json(article))
+        .mockResolvedValueOnce(Response.json(apiPage([article]))),
     );
     const html = await (await get('/article/pictured')).text();
     expect(html).toContain(
@@ -128,6 +197,20 @@ describe('worker locale parsing', () => {
     expect(html).not.toContain(
       'rel="preload" as="image" fetchpriority="high" href="https://cdn.example.test/social-card.jpg"',
     );
+    expect(html).toContain(
+      'property="og:image" content="https://cdn.example.test/social-card.jpg"',
+    );
+    expect(html).toContain(
+      'name="twitter:image" content="https://cdn.example.test/social-card.jpg"',
+    );
+    expect(html).not.toContain('property="og:image:width"');
+    expect(html).toContain(
+      '<figure><img src="https://cdn.example.test/hero.webp" srcset="https://cdn.example.test/hero.w800.webp 800w, https://cdn.example.test/hero.webp 1600w" sizes="(min-width: 1024px) 760px, 100vw"',
+    );
+    expect(html).toContain('"image":["https://cdn.example.test/hero.webp"]');
+    const feed = await (await get('/feed.xml')).text();
+    expect(feed).toContain('<media:content url="https://cdn.example.test/hero.webp"');
+    expect(feed).not.toContain('social-card.jpg');
   });
 
   it('only article pages load Subscribe with Google, in the edition language', async () => {
@@ -280,7 +363,9 @@ describe('worker locale parsing', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 404 })));
     const res = await get('/article/no-such-story', env);
     expect(res.status).toBe(404);
-    expect(await res.text()).toContain('<meta name="robots" content="noindex" />');
+    const html = await res.text();
+    expect(html).toContain('<meta name="robots" content="noindex" />');
+    expect(html).not.toContain('property="og:image"');
   });
 
   it('an article declares its published editions as hreflang alternates (x-default: English)', async () => {

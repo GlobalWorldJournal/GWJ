@@ -7,8 +7,10 @@
          and the first data fetch don't wait on DNS+TLS handshakes. -->
     <link rel="preconnect" href="https://cdn.globalworldjournal.com" crossorigin />
     <link rel="preconnect" href="https://api.globalworldjournal.com" crossorigin />
-    <link rel="icon" type="image/png" href="/favicon.png" />
-    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="preload" as="image" href="/brand/masthead.svg" type="image/svg+xml" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png?v=gwj" />
+    <link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg?v=gwj" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <!-- Installable (home screen / app): name, icons and colours. No offline
          service worker: the news must be fresh. -->
     <link rel="manifest" href="/manifest.webmanifest" />

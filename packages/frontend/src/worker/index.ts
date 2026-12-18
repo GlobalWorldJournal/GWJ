@@ -202,15 +202,32 @@ async function fetchLatestPage(
   return parsed.success ? parsed.data : null;
 }
 
-function articleImage(article: PublicArticle): string {
-  return article.seo.ogImage || article.heroImage?.url || '';
+interface ShareImage {
+  url: string;
+  alt?: string;
+  width?: number;
+  height?: number;
+}
+
+/** The default card is strictly for link previews, never an editorial photograph. */
+function shareImage(siteUrl: string, article?: PublicArticle): ShareImage {
+  const custom = article?.seo.ogImage;
+  if (custom && custom !== article?.heroImage?.url) return { url: custom };
+  return (
+    article?.heroImage ?? {
+      url: `${siteUrl}/brand/share.png`,
+      alt: SITE_NAME,
+      width: 1200,
+      height: 630,
+    }
+  );
 }
 
 interface MetaTagOptions {
   title: string;
   description: string;
   url: string;
-  image: string;
+  image?: ShareImage;
   type: 'website' | 'article';
   jsonLd: JsonLd | JsonLd[];
   extraMeta?: { property: string; content: string }[];
@@ -222,17 +239,19 @@ interface MetaTagOptions {
   robots?: string;
 }
 
+/** The preload and the crawler-visible hero must select the same rendition as React. */
+function renditionAttributes({ srcSet, sizes }: ResponsiveImageProps, prefix = ''): string {
+  return srcSet && sizes
+    ? ` ${prefix}srcset="${escapeHtml(srcSet)}" ${prefix}sizes="${escapeHtml(sizes)}"`
+    : '';
+}
+
 function buildMetaTags(options: MetaTagOptions): string {
   const { title, description, url, image, type, jsonLd, lang, hreflang } = options;
   const tags = [`<title>${escapeHtml(title)}</title>`];
   if (options.preloadImage) {
-    // With the same srcset/sizes as the <img>, so the browser preloads the
-    // rendition it will paint, not the full-size file as well.
-    const { src, srcSet, sizes } = options.preloadImage;
-    const responsive =
-      srcSet && sizes
-        ? ` imagesrcset="${escapeHtml(srcSet)}" imagesizes="${escapeHtml(sizes)}"`
-        : '';
+    const { src } = options.preloadImage;
+    const responsive = renditionAttributes(options.preloadImage, 'image');
     tags.push(
       `<link rel="preload" as="image" fetchpriority="high" href="${escapeHtml(src)}"${responsive} />`,
     );
@@ -254,8 +273,16 @@ function buildMetaTags(options: MetaTagOptions): string {
     `<meta name="twitter:description" content="${escapeHtml(description)}" />`,
   );
   if (image) {
-    tags.push(`<meta property="og:image" content="${escapeHtml(image)}" />`);
-    tags.push(`<meta name="twitter:image" content="${escapeHtml(image)}" />`);
+    tags.push(`<meta property="og:image" content="${escapeHtml(image.url)}" />`);
+    tags.push(`<meta name="twitter:image" content="${escapeHtml(image.url)}" />`);
+    if (image.width && image.height) {
+      tags.push(`<meta property="og:image:width" content="${image.width}" />`);
+      tags.push(`<meta property="og:image:height" content="${image.height}" />`);
+    }
+    if (image.alt) {
+      tags.push(`<meta property="og:image:alt" content="${escapeHtml(image.alt)}" />`);
+      tags.push(`<meta name="twitter:image:alt" content="${escapeHtml(image.alt)}" />`);
+    }
   }
   for (const meta of options.extraMeta ?? []) {
     tags.push(
@@ -270,13 +297,17 @@ function buildMetaTags(options: MetaTagOptions): string {
   return tags.filter(Boolean).join('\n    ');
 }
 
+function publisherLogo(siteUrl: string): JsonLd {
+  return { '@type': 'ImageObject', url: `${siteUrl}/brand/avatar.png`, width: 1080, height: 1080 };
+}
+
 function organizationJsonLd(siteUrl: string): JsonLd {
   return {
     '@context': 'https://schema.org',
     '@type': 'NewsMediaOrganization',
     name: SITE_NAME,
     url: `${siteUrl}/`,
-    logo: { '@type': 'ImageObject', url: `${siteUrl}/favicon.svg` },
+    logo: publisherLogo(siteUrl),
     sameAs: [TELEGRAM_CHANNEL_URL, MENTION_PROFILE_URL],
   };
 }
@@ -290,7 +321,7 @@ function injectHead(html: string, metaTags: string, lang: Language): string {
   // Drop the static default description so we don't emit two.
   output = output.replace(/<meta\s+name=["']description["'][^>]*>/i, '');
   if (output.includes('</head>')) {
-    return output.replace('</head>', `    ${metaTags}\n  </head>`);
+    return output.replace('</head>', () => `    ${metaTags}\n  </head>`);
   }
   return output;
 }
@@ -309,12 +340,7 @@ function websiteJsonLd(siteUrl: string): JsonLd {
   };
 }
 
-function newsArticleJsonLd(
-  article: PublicArticle,
-  url: string,
-  image: string,
-  siteUrl: string,
-): JsonLd {
+function newsArticleJsonLd(article: PublicArticle, url: string, siteUrl: string): JsonLd {
   const lang = article.language;
   const jsonLd: JsonLd = {
     '@context': 'https://schema.org',
@@ -333,13 +359,13 @@ function newsArticleJsonLd(
     publisher: {
       '@type': 'NewsMediaOrganization',
       name: SITE_NAME,
-      logo: { '@type': 'ImageObject', url: `${siteUrl}/favicon.svg` },
+      logo: publisherLogo(siteUrl),
     },
   };
   if (article.kicker) jsonLd.alternativeHeadline = article.deck || article.kicker;
   if (article.publishedAt) jsonLd.datePublished = article.publishedAt;
   jsonLd.dateModified = article.updatedAt;
-  if (image) jsonLd.image = [image];
+  if (article.heroImage) jsonLd.image = [article.heroImage.url];
   // Published corrections, as schema.org asks news publishers to mark them.
   const corrections = article.corrections ?? [];
   if (corrections.length > 0) {
@@ -380,16 +406,16 @@ function breadcrumbJsonLd(article: PublicArticle, url: string, siteUrl: string):
  * app's styled page, which renders at once from the embedded article data, so
  * there is no unstyled flash and no layout jump when the app takes over.
  */
-function articleContentHtml(article: PublicArticle, image: string): string {
+function articleContentHtml(article: PublicArticle, hero?: ResponsiveImageProps): string {
   const parts = ['<article class="sr-only">'];
   if (article.kicker) parts.push(`<p>${escapeHtml(article.kicker)}</p>`);
   parts.push(`<h1>${escapeHtml(article.title)}</h1>`);
   if (article.deck) parts.push(`<p>${escapeHtml(article.deck)}</p>`);
   parts.push(`<p>By ${escapeHtml(article.author)}</p>`);
-  if (image) {
-    const caption = article.heroImage?.caption ?? '';
+  if (hero && article.heroImage) {
+    const { alt, caption } = article.heroImage;
     parts.push(
-      `<figure><img src="${escapeHtml(image)}" alt="${escapeHtml(article.heroImage?.alt || article.title)}" />` +
+      `<figure><img src="${escapeHtml(hero.src)}"${renditionAttributes(hero)} alt="${escapeHtml(alt || article.title)}" />` +
         (caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : '') +
         '</figure>',
     );
@@ -405,8 +431,8 @@ function articleContentHtml(article: PublicArticle, image: string): string {
  */
 function injectRoot(html: string, contentHtml: string, dataScript: string): string {
   return html
-    .replace(/<div id="root">\s*<\/div>/i, `<div id="root">${contentHtml}</div>`)
-    .replace('</body>', `${dataScript}\n</body>`);
+    .replace(/<div id="root">\s*<\/div>/i, () => `<div id="root">${contentHtml}</div>`)
+    .replace('</body>', () => `${dataScript}\n</body>`);
 }
 
 async function getShell(env: Env, request: Request): Promise<Response> {
@@ -445,7 +471,7 @@ async function renderIndexPage(
   const html = await shell.text();
   const metaTags = buildMetaTags({
     ...meta,
-    image: '',
+    image: UNINDEXED_STATIC_PATHS.has(relPath) ? undefined : shareImage(config.siteUrl),
     type: 'website',
     hreflang: indexHreflangLinks(config.siteUrl, relPath),
   });
@@ -486,7 +512,6 @@ async function handleArticle(
       title: SITE_NAME,
       description: notFoundMeta(reqLang).description,
       url,
-      image: '',
       type: 'website',
       jsonLd: websiteJsonLd(config.siteUrl),
       lang: reqLang,
@@ -506,7 +531,9 @@ async function handleArticle(
     return redirect(canonical);
   }
 
-  const image = articleImage(article);
+  const hero = article.heroImage
+    ? responsiveImage(article.heroImage, IMAGE_SIZES.articleHero, 1200, 800)
+    : undefined;
   const extraMeta = [
     { property: 'article:section', content: categoryLabel(article.category, lang) },
     { property: 'article:author', content: article.author },
@@ -518,18 +545,16 @@ async function handleArticle(
   const metaTags = buildMetaTags({
     ...articleMeta(article),
     url: canonical,
-    image,
+    image: shareImage(config.siteUrl, article),
     type: 'article',
     jsonLd: [
-      newsArticleJsonLd(article, canonical, image, config.siteUrl),
+      newsArticleJsonLd(article, canonical, config.siteUrl),
       breadcrumbJsonLd(article, canonical, config.siteUrl),
     ],
     extraMeta,
     lang,
     hreflang: articleHreflangLinks(config.siteUrl, article),
-    preloadImage: article.heroImage
-      ? responsiveImage(article.heroImage, IMAGE_SIZES.articleHero, 1200, 800)
-      : undefined,
+    preloadImage: hero,
   });
   // Server-render the article text into #root so crawlers (and Google News) get
   // the full content without executing JS; React replaces it on mount.
@@ -537,7 +562,7 @@ async function handleArticle(
     shell,
     injectRoot(
       injectHead(html, `${metaTags}\n    ${subscribeWithGoogleTags(lang)}`, lang),
-      articleContentHtml(article, image),
+      articleContentHtml(article, hero),
       articleDataScript(article),
     ),
   );
@@ -760,7 +785,7 @@ async function handleFeed(request: Request, config: Config, lang: Language): Pro
   const items = (result?.data ?? [])
     .map((a) => {
       const link = articleUrl(config, a);
-      const image = articleImage(a);
+      const image = a.heroImage?.url;
       return (
         `    <item>\n` +
         `      <title>${escapeXml(a.title)}</title>\n` +
@@ -858,7 +883,12 @@ export default {
       return proxyActivityPub(request, config, url);
     }
 
-    if (request.method !== 'GET') {
+    // A version or language query on a static brand URL must not localize it.
+    if (
+      request.method !== 'GET' ||
+      pathname.startsWith('/brand/') ||
+      pathname.startsWith('/favicon.')
+    ) {
       return env.ASSETS.fetch(request);
     }
 
