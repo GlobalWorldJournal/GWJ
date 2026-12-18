@@ -17,6 +17,7 @@ import {
 import {
   claimDueJobs,
   completeJob,
+  deferJob,
   enqueueJobs,
   failJob,
   jobsFor,
@@ -25,6 +26,7 @@ import {
 import { backoffMs, MAX_ATTEMPTS, processDueJobs, startOutboxWorker } from '../outbox';
 import type { PublishChannel } from '../types';
 import { articleService } from '../../services/articleService';
+import { recentSocialDeliveries } from '../../db/repositories/socialDeliveryRepository';
 import { getDb } from '../../db/client';
 import { useTestDatabase, type TestDatabase } from '../../test/postgres';
 
@@ -1021,18 +1023,141 @@ describe('Threads delivery through the outbox', () => {
     expect(await jobsFor(noPhoto.id)).toEqual([]);
   });
 
-  it('drops an unsubmitted container if the desk removes the featured rank before retry', async () => {
+  async function resumeThreads(channels: PublishChannel[], articleId: string) {
+    const [job] = await jobsFor(articleId);
+    if (!job) throw new Error('missing job');
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(job.nextAttemptAt.getTime());
+    try {
+      await drain(channels, job.nextAttemptAt);
+    } finally {
+      clock.mockRestore();
+    }
+  }
+
+  it('waits from the creation response and verifies the profile again on resume', async () => {
+    const { channels } = fixture(enabled, true);
+    unregister = registerChannels(channels);
+    const story = await publishArticle({ heroImage, featured: 1 });
+    const batchAt = Date.now() + 1000;
+    const responseAt = batchAt + 45_000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(batchAt);
+    const fetchSpy = graphMock()
+      .mockResolvedValueOnce(Response.json({ id: '123', username: 'globalworldjournal' }))
+      .mockImplementationOnce(
+        fetchAnswering(() => {
+          clock.mockReturnValue(responseAt);
+          return Response.json({ id: '60' });
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({ id: '123', username: 'changed' }));
+    await drain(channels, new Date(batchAt));
+    const until = new Date(responseAt + 30_000);
+    expect((await jobsFor(story.id))[0]).toMatchObject({
+      status: 'pending',
+      attempts: 1,
+      lastError: null,
+      lockedUntil: null,
+      nextAttemptAt: until,
+    });
+    expect((await recentSocialDeliveries()).data[0]).toMatchObject({
+      status: 'pending',
+      nextAttemptAt: until.toISOString(),
+    });
+    expect(await processDueJobs(channels, new Date(until.getTime() - 1))).toBe(0);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    clock.mockRestore();
+    await resumeThreads(channels, story.id);
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect((await jobsFor(story.id))[0]?.lastError).toContain('wrong_account');
+    expect((await channelPostsFor(story.id))[0]?.ref.submitted).toBe(false);
+  });
+
+  it('records only safe numeric diagnostics and never retries an ambiguous publish', async () => {
     const { channels } = fixture();
     unregister = registerChannels(channels);
     const fetchSpy = graphMock()
-      .mockResolvedValueOnce(Response.json({ id: '14' }))
-      .mockResolvedValueOnce(Response.json({ status: 'IN_PROGRESS' }));
+      .mockResolvedValueOnce(Response.json({ id: '63' }))
+      .mockResolvedValueOnce(Response.json({ status: 'FINISHED' }))
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            error: {
+              message: 'test-grant',
+              code: 24,
+              error_subcode: 2207008,
+              fbtrace_id: 'secret',
+            },
+          },
+          { status: 400 },
+        ),
+      )
+      .mockResolvedValueOnce(Response.json({ status: 'FINISHED' }));
+    const story = await publishArticle({ heroImage, featured: 1 });
+    await drain(channels);
+    await resumeThreads(channels, story.id);
+    expect((await jobsFor(story.id))[0]?.lastError).toBe(
+      'Threads publish: HTTP 400 code=24 error_subcode=2207008',
+    );
+    expect((await recentSocialDeliveries()).data[0]?.status).toBe('review');
+    await resumeThreads(channels, story.id);
+    expect((await jobsFor(story.id))[0]?.lastError).toContain('reconciliation');
+    expect(fetchSpy).toHaveBeenCalledTimes(4);
+    expect(fetchSpy.mock.calls.at(-1)?.[1]?.method).toBe('GET');
+  });
+
+  it('ignores untrusted strings in Graph code fields and never reflects the response', async () => {
+    const { channels } = fixture();
+    unregister = registerChannels(channels);
+    graphMock().mockResolvedValueOnce(
+      Response.json(
+        {
+          error: { message: 'test-grant', code: '24', error_subcode: 'https://example.test/token' },
+        },
+        { status: 400 },
+      ),
+    );
+    const story = await publishArticle({ heroImage, featured: 1 });
+    await drain(channels);
+    expect((await jobsFor(story.id))[0]?.lastError).toBe('Threads create: HTTP 400');
+    const result = await recentSocialDeliveries();
+    expect(result.data[0]?.status).toBe('retrying');
+    expect(JSON.stringify(result)).not.toContain('HTTP');
+  });
+
+  it('starts a fresh wait for a new revision instead of publishing the old card', async () => {
+    const { channels } = fixture();
+    unregister = registerChannels(channels);
+    const fetchSpy = graphMock()
+      .mockResolvedValueOnce(Response.json({ id: '64' }))
+      .mockResolvedValueOnce(Response.json({ id: '65' }))
+      .mockResolvedValueOnce(Response.json({ status: 'FINISHED' }))
+      .mockResolvedValueOnce(Response.json({ id: '66' }));
+    const story = await publishArticle({ heroImage, featured: 1 });
+    await drain(channels);
+    const [job] = await jobsFor(story.id);
+    if (!job) throw new Error('missing job');
+    await articleService.update(story.id, { title: 'New title' });
+    await resumeThreads(channels, story.id);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect((await channelPostsFor(story.id))[0]?.ref).toMatchObject({
+      containerId: '65',
+      submitted: false,
+      publishAfter: job.nextAttemptAt.getTime() + 30_000,
+    });
+    await resumeThreads(channels, story.id);
+    expect(String(fetchSpy.mock.calls.at(-1)?.[1]?.body)).toBe('creation_id=65');
+  });
+
+  it('drops an unsubmitted container if the desk removes the featured rank before retry', async () => {
+    const { channels } = fixture();
+    unregister = registerChannels(channels);
+    const fetchSpy = graphMock().mockResolvedValueOnce(Response.json({ id: '14' }));
     const story = await publishArticle({ heroImage, featured: 3 });
     await drain(channels);
     expect((await channelPostsFor(story.id))[0]?.ref.submitted).toBe(false);
     await articleService.update(story.id, { featured: 0 });
     await drain(channels, new Date(Date.now() + 70_000));
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(await channelPostsFor(story.id)).toEqual([]);
     expect((await jobsFor(story.id))[0]?.status).toBe('done');
   });
@@ -1059,6 +1184,7 @@ describe('Threads delivery through the outbox', () => {
       heroImage: { ...heroImage, alt: 'El parqué de Madrid' },
     });
     await drain(channels);
+    await resumeThreads(channels, story.id);
     expect(render).toHaveBeenCalledTimes(1);
     expect(storeImage).toHaveBeenCalledWith(
       jpeg,
@@ -1146,25 +1272,30 @@ describe('Threads delivery through the outbox', () => {
     const article = await publishArticle({ heroImage, featured: 1 });
     const now = Date.now() + 1000;
     await drain(channels, new Date(now));
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
     const [job] = await jobsFor(article.id);
     expect((await channelPostsFor(article.id))[0]?.ref).toEqual({
       _pendingDeliveryId: job?.id,
       accountId: '123',
       language: 'en',
       containerId: '70',
+      publishAfter: job?.nextAttemptAt.getTime(),
       revision: article.updatedAt,
       submitted: false,
     });
     const restarted = fixture();
-    await drain(restarted.channels, new Date(now + 60_000));
+    await resumeThreads(restarted.channels, article.id);
+    expect((await jobsFor(article.id))[0]?.lastError).toContain('not ready');
+    await resumeThreads(restarted.channels, article.id);
     expect((await channelPostsFor(article.id))[0]?.ref.submitted).toBe(true);
-    expect((await jobsFor(article.id))[0]?.lastError).toBe('Threads network request failed');
+    expect((await jobsFor(article.id))[0]?.lastError).toBe(
+      'Threads publish: network request failed',
+    );
     await articleService.update(article.id, { featured: 0 });
-    await drain(restarted.channels, new Date(now + 180_000));
+    await resumeThreads(restarted.channels, article.id);
     expect(fetchSpy).toHaveBeenCalledTimes(5);
     expect((await jobsFor(article.id))[0]?.lastError).toContain('reconciliation');
-    await drain(restarted.channels, new Date(now + 420_000));
+    await resumeThreads(restarted.channels, article.id);
     expect(storeImage).toHaveBeenCalledTimes(1);
     expect(restarted.render).not.toHaveBeenCalled();
     expect(
@@ -1193,9 +1324,10 @@ describe('Threads delivery through the outbox', () => {
       .mockResolvedValueOnce(Response.json({ success: true, deleted_id: '97' }));
     const story = await publishArticle({ heroImage, featured: 1 });
     await drain(channels);
-    expect((await jobsFor(story.id))[0]?.lastError).toBe('Threads request failed, HTTP 502');
+    await resumeThreads(channels, story.id);
+    expect((await jobsFor(story.id))[0]?.lastError).toBe('Threads publish: HTTP 502');
     await articleService.unpublish(story.id);
-    const now = Date.now() + 70_000;
+    const now = Date.now() + 180_000;
     await drain(channels, new Date(now));
     expect(fetchSpy).toHaveBeenCalledTimes(4);
     expect((await channelPostsFor(story.id))[0]?.ref.submitted).toBe(true);
@@ -1213,11 +1345,12 @@ describe('Threads delivery through the outbox', () => {
       .mockResolvedValueOnce(Response.json({ status: 'EXPIRED' }));
     const story = await publishArticle({ heroImage, featured: 1 });
     await drain(channels);
+    await resumeThreads(channels, story.id);
     const other = fixture({ ...enabled, THREADS_USER_ID: '124' });
-    await drain(other.channels, new Date(Date.now() + 70_000));
+    await resumeThreads(other.channels, story.id);
     expect((await jobsFor(story.id))[0]?.lastError).toContain('reconciliation');
     await articleService.unpublish(story.id);
-    await drain(channels, new Date(Date.now() + 210_000));
+    await drain(channels, new Date(Date.now() + 480_000));
     expect(fetchSpy).toHaveBeenCalledTimes(2);
     expect(await channelPostsFor(story.id)).toEqual([]);
   });
@@ -1234,6 +1367,7 @@ describe('Threads delivery through the outbox', () => {
       'superseded',
     );
     await retryJob(first, 'old attempt', new Date(now));
+    await deferJob(first, new Date(now));
     await failJob(first, 'old attempt');
     await completeJob(first);
     expect((await jobsFor(story.id))[0]).toEqual(next);

@@ -98,6 +98,14 @@ export async function completeJob(job: number | ChannelJobRow): Promise<void> {
     .where(currentAttempt(job));
 }
 
+/** Waiting is normal progress. Keep attempts monotonic to fence stale workers. */
+export async function deferJob(job: ChannelJobRow, nextAttemptAt: Date): Promise<void> {
+  await getDb()
+    .update(channelJobs)
+    .set({ lockedUntil: null, lastError: null, nextAttemptAt, updatedAt: new Date() })
+    .where(currentAttempt(job));
+}
+
 /** Release a failed attempt for another try at `nextAttemptAt`. */
 export async function retryJob(
   job: number | ChannelJobRow,

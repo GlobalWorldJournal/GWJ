@@ -12,6 +12,11 @@ export type ChannelPlatform =
   | 'mention'
   | 'indexnow';
 
+/** A checkpointed delivery can yield its lease until the remote service is ready. */
+export class DeliveryWait {
+  constructor(readonly until: Date) {}
+}
+
 /** Context for one delivery, from the distribution job that runs it. */
 export interface DeliveryContext {
   /** Unique per publication, stable across retries of it (the job's id). */
@@ -61,9 +66,13 @@ export interface PublishChannel {
   /**
    * Post one published article. Returning a `ref` (whatever the channel needs to
    * find the post again) records the delivery, so it can later be updated and
-   * retracted; returning nothing records nothing.
+   * retracted. Returning a DeliveryWait keeps the existing checkpoint and
+   * schedules a new lease. Returning nothing records nothing.
    */
-  publish(article: Article, context: DeliveryContext): Promise<Record<string, unknown> | void>;
+  publish(
+    article: Article,
+    context: DeliveryContext,
+  ): Promise<Record<string, unknown> | DeliveryWait | void>;
   /**
    * Bring a delivered post in line with the article after a visible change
    * (headline, image, correction…), given the `ref` `publish` returned.

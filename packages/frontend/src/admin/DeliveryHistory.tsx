@@ -26,7 +26,7 @@ const dateFormat = new Intl.DateTimeFormat('en-GB', {
   hour: '2-digit',
   minute: '2-digit',
 });
-const STORY_LIFETIME_MS = 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const selectClass = 'max-w-full border border-rule bg-paper px-2 py-1.5 text-xs text-ink';
 
 function Delivery({ row, asOf }: { row: SocialDelivery; asOf: number }) {
@@ -36,7 +36,7 @@ function Delivery({ row, asOf }: { row: SocialDelivery; asOf: number }) {
   const scheduled = status === 'pending' && nextAttemptAt;
   const time = confirmed || retry || scheduled || createdAt;
   const pastDay =
-    confirmed && channel === 'instagram-story' && asOf - Date.parse(confirmed) >= STORY_LIFETIME_MS;
+    confirmed && channel === 'instagram-story' && asOf - Date.parse(confirmed) >= DAY_MS;
   return (
     <li className="grid grid-cols-2 items-center gap-x-3 gap-y-1 py-2 sm:grid-cols-[10rem_minmax(0,1fr)_13rem]">
       <div className="text-xs">
@@ -81,6 +81,7 @@ function Delivery({ row, asOf }: { row: SocialDelivery; asOf: number }) {
 export function DeliveryHistory({ token }: { token: string }) {
   const [format, setFormat] = useState('');
   const [edition, setEdition] = useState('');
+  const [period, setPeriod] = useState('recent');
   const history = useQuery({
     queryKey: ['admin', 'social-deliveries'],
     queryFn: ({ signal }) => getSocialDeliveries(token, signal),
@@ -89,16 +90,29 @@ export function DeliveryHistory({ token }: { token: string }) {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
-  const rows =
+  const matching =
     history.data?.data.filter(
       (row) => (!format || row.channel === format) && (!edition || row.language === edition),
     ) ?? [];
+  const recent = matching.filter(
+    (row) => history.dataUpdatedAt - Date.parse(row.confirmedAt ?? row.createdAt) < DAY_MS,
+  );
+  const rows = period === 'recent' ? recent : matching;
   const confirmed = rows.filter((r) => r.status === 'confirmed').length;
   const pending = rows.filter((r) => r.status === 'pending' || r.status === 'retrying').length;
   const review = rows.filter((r) => r.status === 'review').length;
   return (
     <section aria-label="Recent social deliveries" className="pt-2 font-label text-xs">
       <div className="flex flex-wrap items-center gap-2">
+        <select
+          aria-label="Delivery period"
+          className={selectClass}
+          value={period}
+          onChange={(e) => setPeriod(e.target.value)}
+        >
+          <option value="recent">Last 24 hours</option>
+          <option value="all">Include older deliveries</option>
+        </select>
         <select
           aria-label="Delivery format"
           className={selectClass}
@@ -131,6 +145,15 @@ export function DeliveryHistory({ token }: { token: string }) {
           Refresh deliveries
         </button>
       </div>
+      {period === 'recent' && !history.isError && matching.length > recent.length ? (
+        <button
+          type="button"
+          className="py-1 text-ink-soft underline underline-offset-4 hover:text-accent"
+          onClick={() => setPeriod('all')}
+        >
+          Show {matching.length - recent.length} older deliveries
+        </button>
+      ) : null}
       {history.isError ? (
         <p className="py-2 text-accent" role="alert">
           Unable to load deliveries. Refresh to try again.
