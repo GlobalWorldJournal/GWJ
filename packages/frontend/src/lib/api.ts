@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import {
+  SocialDeliveriesSchema,
+  type SocialDeliveries,
   EngagementReportSchema,
   type EngagementInput,
   type EngagementReport,
@@ -589,6 +591,14 @@ const SocialStatusSchema = EditionSocialStatusSchema.extend({
 
 export function getSocialStatus(token: string, signal?: AbortSignal) {
   return request('/api/admin/social/status', SocialStatusSchema, { token, signal });
+}
+
+/** Read the outbox history without checking credentials or reissuing a delivery. */
+export function getSocialDeliveries(
+  token: string,
+  signal?: AbortSignal,
+): Promise<SocialDeliveries> {
+  return request('/api/admin/social/deliveries', SocialDeliveriesSchema, { token, signal });
 }
 
 /* ---------- self-serve advertising ---------- */

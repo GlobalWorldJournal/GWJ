@@ -15,9 +15,15 @@ For a new featured article with a photo, the English and Spanish Instagram accou
 
 In **Preview social card**, check **Story** for the vertical crop and **Carousel** for the headline, context and reading prompt. A concise deck or complete lead sentence is needed for the context slide. **Reel** exports a silent 20-second MP4 on supported browsers. Check all three slides before downloading. Carousel and Reel exports stay private until an editor shares them separately. Reload the article after a version conflict so all slides use the same saved revision.
 
+## Confirm deliveries
+
+In the dashboard, open **Social deliveries**. The private report shows the latest job per article and channel from recent activity, up to 60 entries. Filter by format and edition, then use **Refresh deliveries** to request a new snapshot. Times are UTC. A pending Story shows the earliest time the worker can try it. A retry has its own deadline.
+
+**Confirmed** means GWJ has a matching publication receipt. It cannot tell whether someone later deleted the post on the platform. For **Needs review**, check the destination before taking any action. A lost confirmation can follow a successful post. **Skipped** means the worker finished without a recorded publication. The report never sends or retries a post.
+
 ## Reader engagement
 
-In the dashboard, compare editions over 1, 7 or 28 days. Threads, Telegram and newsletter links include a source parameter. The Instagram bio list passes its source through site navigation. Search attribution depends on a recognized referrer. Sharing an article from the site still uses its clean URL.
+In the dashboard, compare editions over 1, 7 or 28 days. Select **By source** to rank channels by active reads, or a daily view to examine a channel over time. Daily views include only UTC dates with recorded activity. Threads, Telegram and newsletter links include a source parameter. The Instagram bio list passes its source through site navigation. Search attribution depends on a recognized referrer. Sharing an article from the site still uses its clean URL.
 
 An active read requires 30 seconds with the article body on screen in a focused tab and reaching its midpoint. Next stories count onward reading. Signup requests count accepted form submissions and may include existing subscribers. These aggregate events cannot measure unique readers or confirmed subscriptions. The report starts at deployment, excludes known bots and honors Do Not Track and Global Privacy Control. Compare complete days and check the number of opens before interpreting changes in rates.
 

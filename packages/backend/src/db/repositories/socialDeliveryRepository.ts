@@ -1,0 +1,133 @@
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import {
+  localePrefix,
+  SLUG_PATTERN,
+  SOCIAL_DELIVERY_LIMIT,
+  SocialDeliveriesSchema,
+  type SocialDelivery,
+  type SocialDeliveries,
+} from '@gwj/shared-types';
+import { getDb } from '../client';
+import { articleChannelPosts as posts } from '../schema/articleChannelPosts';
+import { articles } from '../schema/articles';
+import { channelJobs as jobs, type ChannelJobRow } from '../schema/channelJobs';
+
+const destinations = new Map<string, Pick<SocialDelivery, 'channel' | 'language'>>();
+for (const channel of ['instagram', 'instagram-story', 'threads'] as const) {
+  for (const language of ['en', 'es'] as const) {
+    destinations.set(`${channel}:${language}`, { channel, language });
+  }
+}
+
+type Evidence = Pick<ChannelJobRow, 'action' | 'status' | 'attempts'> & {
+  hasRecord: boolean;
+  confirmed: boolean;
+  submitted: boolean;
+  processing: boolean;
+};
+
+function deliveryState(row: Evidence): SocialDelivery['status'] {
+  if (row.status === 'failed') return 'review';
+  if (row.action === 'retract') {
+    if (row.status === 'done') return row.hasRecord ? 'review' : 'withdrawn';
+  } else {
+    if (row.confirmed) return 'confirmed';
+    // An acknowledged request without a receipt is ambiguous, never a confirmed post.
+    if (row.submitted && !row.processing) return 'review';
+    if (row.status === 'done') return row.hasRecord ? 'review' : 'skipped';
+  }
+  return row.attempts > 0 && !row.processing ? 'retrying' : 'pending';
+}
+
+/** Read-only. Narrow the descending job scan before the indexed joins. A single
+ * current delivery reference can only describe the newest job for that pair.
+ * The query returns boolean evidence, never raw errors or Graph identifiers. */
+export async function recentSocialDeliveries(): Promise<SocialDeliveries> {
+  const db = getDb();
+  const recent = db
+    .select({
+      id: jobs.id,
+      articleId: jobs.articleId,
+      channel: jobs.channel,
+      action: jobs.action,
+      status: jobs.status,
+      attempts: jobs.attempts,
+      lockedUntil: jobs.lockedUntil,
+      createdAt: jobs.createdAt,
+      updatedAt: jobs.updatedAt,
+      nextAttemptAt: jobs.nextAttemptAt,
+    })
+    .from(jobs)
+    .where(
+      and(
+        inArray(jobs.channel, [...destinations.keys()]),
+        inArray(jobs.action, ['publish', 'retract']),
+      ),
+    )
+    .orderBy(desc(jobs.id))
+    .limit(SOCIAL_DELIVERY_LIMIT * 4)
+    .as('recent');
+  const edition = sql`split_part(${recent.channel}, ':', 2)`;
+  const rows = await db
+    .select({
+      articleId: recent.articleId,
+      channel: recent.channel,
+      action: recent.action,
+      status: recent.status,
+      attempts: recent.attempts,
+      createdAt: recent.createdAt,
+      updatedAt: recent.updatedAt,
+      nextAttemptAt: recent.nextAttemptAt,
+      title: articles.title,
+      slug: articles.slug,
+      processing: sql<boolean>`coalesce(${recent.lockedUntil} > now(), false)`,
+      hasRecord: sql<boolean>`${posts.id} is not null`,
+      submitted: sql<boolean>`coalesce(${posts.ref} ->> 'submitted' = 'true', false)`,
+      confirmed: sql<boolean>`coalesce(
+        (${posts.ref} -> '_pendingDeliveryId') is null
+        and jsonb_typeof(${posts.ref} -> 'mediaId') = 'string'
+        and (${posts.ref} ->> 'mediaId') ~ '^[1-9][0-9]*$'
+        and ((${posts.ref} -> 'language') is null or ${posts.ref} ->> 'language' = ${edition})
+        and coalesce(${posts.ref} -> 'story', 'false'::jsonb) =
+          to_jsonb(split_part(${recent.channel}, ':', 1) = 'instagram-story')
+        , false)`,
+    })
+    .from(recent)
+    .leftJoin(posts, and(eq(posts.articleId, recent.articleId), eq(posts.channel, recent.channel)))
+    .leftJoin(
+      articles,
+      and(
+        eq(articles.id, recent.articleId),
+        eq(articles.status, 'published'),
+        eq(articles.language, edition),
+      ),
+    )
+    .orderBy(desc(recent.id));
+
+  const seen = new Set<string>();
+  const data: SocialDelivery[] = [];
+  for (const row of rows) {
+    const target = destinations.get(row.channel);
+    const key = `${row.articleId}:${row.channel}`;
+    if (!target || seen.has(key)) continue;
+    seen.add(key);
+    const status = deliveryState(row);
+    const linked = row.title && row.slug && SLUG_PATTERN.test(row.slug);
+    data.push({
+      ...target,
+      status,
+      title: linked ? row.title : null,
+      path: linked ? `${localePrefix(target.language)}/article/${row.slug}` : null,
+      createdAt: row.createdAt.toISOString(),
+      nextAttemptAt:
+        (status === 'pending' || status === 'retrying') && !row.processing
+          ? row.nextAttemptAt.toISOString()
+          : null,
+      // A post's createdAt may be the first checkpoint, before Meta published it.
+      confirmedAt:
+        status === 'confirmed' && row.status === 'done' ? row.updatedAt.toISOString() : null,
+    });
+    if (data.length === SOCIAL_DELIVERY_LIMIT) break;
+  }
+  return SocialDeliveriesSchema.parse({ data });
+}

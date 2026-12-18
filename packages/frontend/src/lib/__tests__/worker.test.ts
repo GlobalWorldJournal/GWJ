@@ -158,6 +158,54 @@ describe('visible reader lists', () => {
   });
 });
 
+describe('contextual article links', () => {
+  it('uses only cached headlines of the same edition with a shared topic', async () => {
+    const story = apiArticle({ slug: 'cumbre', language: 'es', tags: ['UE', 'OTAN'] });
+    const similar = apiArticle({
+      id: 'otro',
+      slug: 'union',
+      language: 'es',
+      title: 'UE & <OTAN>',
+      tags: ['ue', ' OTAN '],
+      body: 'Do not embed this article.',
+    });
+    const page = apiPage([
+      story,
+      { ...similar, id: 'dos', slug: 'europa', title: 'Europa', tags: ['UE'] },
+      similar,
+      { ...similar, id: 'draft', slug: 'borrador', title: 'Draft', status: 'draft' },
+      { ...similar, id: 'wrong', slug: 'english', title: 'Other', language: 'en' },
+      { ...similar, id: 'alias', slug: 'alias' },
+    ]);
+    const cacheUrl = `${API}/api/articles?sort=latest&limit=50&page=1&language=es`;
+    const match = vi.fn(async (url: string) =>
+      url === cacheUrl ? Response.json(page) : undefined,
+    );
+    vi.stubGlobal('caches', { default: { match, put: vi.fn() } });
+    const origin = vi.fn().mockResolvedValue(Response.json(story));
+    vi.stubGlobal('fetch', origin);
+    const html = await (await get('/es/article/cumbre')).text();
+    expect(origin).toHaveBeenCalledTimes(1);
+    expect(html).toContain('Noticias relacionadas');
+    expect(html).toContain('UE &amp; &lt;OTAN&gt;');
+    expect(html).toContain('href="/es/article/union"');
+    expect(html).toContain('href="/es/article/europa"');
+    expect(html.indexOf('/es/article/union')).toBeLessThan(html.indexOf('/es/article/europa'));
+    expect(html).not.toMatch(/Do not embed|article\/(borrador|english|alias)/);
+  });
+
+  it('does not wait on a slow edition cache or issue a second origin request', async () => {
+    const match = (url: string) => (url.includes('?') ? new Promise(() => undefined) : undefined);
+    vi.stubGlobal('caches', { default: { match, put: vi.fn() } });
+    const origin = vi.fn().mockResolvedValue(Response.json(apiArticle({ slug: 'regular' })));
+    vi.stubGlobal('fetch', origin);
+    const res = await get('/article/regular');
+    expect(res.status).toBe(200);
+    expect(await res.text()).not.toContain('related-coverage');
+    expect(origin).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('worker brand and editorial images', () => {
   it('serves the same publisher logo and share card under every edition', async () => {
     for (const path of ['/', '/es', '/fr']) {

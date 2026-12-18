@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   ENGAGEMENT_EVENTS,
+  ENGAGEMENT_SOURCES,
   SUPPORTED_LANGUAGES,
   LANGUAGE_NAMES,
   type EngagementEvent,
@@ -35,41 +36,58 @@ function counts(): Counts {
   return { open: 0, read: 0, next: 0, signup: 0 };
 }
 
-function summarize(data: EngagementRow[], edition: string) {
+function summarize(data: EngagementRow[], edition: string, breakdown: string) {
   const totals = counts();
-  const sources = new Map<EngagementSource, Counts>();
-  for (const { event, source, count, language } of data) {
+  const groups = new Map<string, Counts>();
+  for (const { event, source, count, language, date } of data) {
     if (edition && language !== edition) continue;
+    if (breakdown !== 'sources' && breakdown !== 'days' && source !== breakdown) continue;
+    const group = breakdown === 'sources' ? SOURCES[source] : date;
     totals[event] += count;
-    const entry = sources.get(source) ?? counts();
+    const entry = groups.get(group) ?? counts();
     entry[event] += count;
-    sources.set(source, entry);
+    groups.set(group, entry);
   }
-  const ranked = Array.from(sources).sort(
-    ([a, x], [b, y]) => y.read - x.read || y.open - x.open || a.localeCompare(b),
+  const ranked = Array.from(groups).sort(([a, x], [b, y]) =>
+    breakdown === 'sources'
+      ? y.read - x.read || y.open - x.open || a.localeCompare(b)
+      : b.localeCompare(a),
   );
   return { totals, ranked };
 }
 
-function Breakdown({ rows, edition }: { rows: EngagementRow[]; edition: string }) {
-  const { totals, ranked } = summarize(rows, edition);
+function Breakdown({
+  rows,
+  edition,
+  breakdown,
+}: {
+  rows: EngagementRow[];
+  edition: string;
+  breakdown: string;
+}) {
+  const { totals, ranked } = summarize(rows, edition, breakdown);
+  const daily = breakdown !== 'sources';
   if (!ranked.length) {
     return (
       <p className="py-3 text-sm text-ink-soft" role="status">
-        No activity recorded for this edition and period yet.
+        No activity recorded for this selection yet.
       </p>
     );
   }
 
   return (
     <>
-      <div className="overflow-x-auto">
+      <div className="max-h-96 overflow-auto">
         <table className="w-full text-right text-sm tabular-nums text-ink">
-          <caption className="sr-only">Article activity by source, ranked by active reads</caption>
-          <thead className="text-xs text-ink-soft">
+          <caption className="sr-only">
+            {daily
+              ? 'Daily article activity, most recent first'
+              : 'Article activity by source, ranked by active reads'}
+          </caption>
+          <thead className="sticky top-0 bg-paper text-xs text-ink-soft">
             <tr className="border-b border-ink">
               <th scope="col" className="py-2 pr-2 text-left">
-                Source
+                {daily ? 'Day (UTC)' : 'Source'}
               </th>
               {ENGAGEMENT_EVENTS.map((event) => (
                 <th key={event} scope="col" className="py-2 pl-3">
@@ -79,10 +97,10 @@ function Breakdown({ rows, edition }: { rows: EngagementRow[]; edition: string }
             </tr>
           </thead>
           <tbody className="divide-y divide-rule">
-            {ranked.map(([source, values]) => (
-              <tr key={source}>
-                <th scope="row" className="w-1/4 py-2 pr-2 text-left font-medium">
-                  {SOURCES[source]}
+            {ranked.map(([label, values]) => (
+              <tr key={label}>
+                <th scope="row" className="w-1/4 py-2 pr-2 text-left font-medium whitespace-nowrap">
+                  {daily ? <time dateTime={label}>{label}</time> : label}
                 </th>
                 {ENGAGEMENT_EVENTS.map((event) => (
                   <td key={event} className="py-2 pl-3">
@@ -107,7 +125,7 @@ function Breakdown({ rows, edition }: { rows: EngagementRow[]; edition: string }
               </tr>
             ))}
           </tbody>
-          <tfoot className="border-t border-ink font-bold">
+          <tfoot className="sticky bottom-0 border-t border-ink bg-paper font-bold">
             <tr>
               <th scope="row" className="py-2 pr-2 text-left">
                 Total
@@ -123,9 +141,10 @@ function Breakdown({ rows, edition }: { rows: EngagementRow[]; edition: string }
       </div>
       <p className="mt-1 max-w-prose text-xs leading-relaxed text-ink-soft">
         Counts reflect activity in this period, including today in UTC. An active read requires 30
-        seconds with the text in focus and reaching halfway. Bars show each source’s share of active
-        reads. Next stories count onward reading in the same tab. Signup requests still require
-        email confirmation.
+        seconds with the text in focus and reaching halfway. Bars show the share of active reads.
+        {daily ? ' Only days with recorded activity are shown. Today is incomplete.' : ''} Next
+        stories count onward reading in the same tab. Signup requests still require email
+        confirmation.
       </p>
     </>
   );
@@ -134,6 +153,7 @@ function Breakdown({ rows, edition }: { rows: EngagementRow[]; edition: string }
 function AudienceReport({ token }: { token: string }) {
   const [days, setDays] = useState(DEFAULT_DAYS);
   const [edition, setEdition] = useState('');
+  const [breakdown, setBreakdown] = useState('sources');
   const report = useQuery({
     queryKey: ['admin', 'engagement', days],
     queryFn: ({ signal }) => getEngagementReport(token, days, signal),
@@ -170,6 +190,20 @@ function AudienceReport({ token }: { token: string }) {
             </option>
           ))}
         </select>
+        <select
+          aria-label="Activity breakdown"
+          className={selectClass}
+          value={breakdown}
+          onChange={(event) => setBreakdown(event.target.value)}
+        >
+          <option value="sources">By source</option>
+          <option value="days">Daily · All sources</option>
+          {ENGAGEMENT_SOURCES.map((source) => (
+            <option key={source} value={source}>
+              Daily · {SOURCES[source]}
+            </option>
+          ))}
+        </select>
         <button
           type="button"
           className="ml-auto py-2 text-xs font-semibold text-ink underline underline-offset-4 hover:text-accent disabled:opacity-50"
@@ -188,7 +222,7 @@ function AudienceReport({ token }: { token: string }) {
           Loading activity…
         </p>
       ) : (
-        <Breakdown rows={report.data.data} edition={edition} />
+        <Breakdown rows={report.data.data} edition={edition} breakdown={breakdown} />
       )}
     </div>
   );

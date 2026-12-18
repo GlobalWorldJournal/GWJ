@@ -40,6 +40,7 @@ import {
 import { validateImageBuffer, type ValidateImageOptions } from '@gwj/shared-types/image-validation';
 import { adCampaignService } from '../services/adCampaignService';
 import { engagementRows } from '../db/repositories/engagementRepository';
+import { recentSocialDeliveries } from '../db/repositories/socialDeliveryRepository';
 import { renderArticleCard } from '../services/articleCardService';
 import { renderArticleCarouselSlide, renderArticleStory } from '../services/articleStoryService';
 import { articleService } from '../services/articleService';
@@ -155,6 +156,10 @@ export function createAdminRouter(
       res.json(report);
     },
   );
+
+  router.get('/social/deliveries', requireAdmin(), async (_req: Request, res: Response) => {
+    res.json(await recentSocialDeliveries());
+  });
 
   router.get('/social/status', requireAdmin(), async (_req: Request, res: Response) => {
     res.json(await metaProfileStatus(channels));

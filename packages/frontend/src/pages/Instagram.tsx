@@ -7,8 +7,10 @@ import { useLang } from '../lib/i18n';
 import { LocaleLink } from '../lib/locale';
 import { responsiveImage } from '../lib/responsiveImage';
 
-const GRID = 'grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-x-5 sm:gap-y-8';
+const GRID = 'grid grid-cols-2 gap-x-3 gap-y-6 sm:gap-x-5 sm:gap-y-8';
 const IMAGE_SIZES = '(min-width: 1024px) 320px, (min-width: 640px) 33vw, 50vw';
+const PAIR_SIZES = '(min-width: 768px) 372px, 50vw';
+const LEAD_SIZES = '(min-width: 768px) 736px, 100vw';
 
 /** Photo links from the edition's Instagram profile. The reader shell supplies page metadata. */
 export function Instagram() {
@@ -20,6 +22,9 @@ export function Instagram() {
     gcTime: 0,
     refetchOnWindowFocus: true,
   });
+  const count = feed.data?.data.length ?? 0;
+  const single = count === 1;
+  const pair = count === 2;
 
   return (
     <section
@@ -34,7 +39,7 @@ export function Instagram() {
         {t('instagramStories')}
       </h1>
       {feed.isPending ? (
-        <div className={GRID}>
+        <div className={`${GRID} sm:grid-cols-3`}>
           <span className="sr-only" role="status">
             {t('loadingMore')}
           </span>
@@ -61,35 +66,65 @@ export function Instagram() {
           </LocaleLink>
         </div>
       ) : (
-        <ul className={GRID}>
-          {feed.data.data.map(({ slug, title, category, heroImage }, index) => (
-            <li key={slug} className="min-w-0">
-              <LocaleLink
-                to={`/article/${slug}`}
-                state={{ fromInstagram: true }}
-                aria-labelledby={`story-${slug}`}
-                className="group flex flex-col items-start gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
-              >
-                {heroImage ? (
-                  <img
-                    {...responsiveImage(heroImage, IMAGE_SIZES, 400, 500)}
-                    className="mb-1 aspect-[4/5] h-auto w-full object-cover"
-                    alt={heroImage.alt}
-                    loading={index < 2 ? 'eager' : 'lazy'}
-                    fetchPriority={index === 0 ? 'high' : 'auto'}
-                    decoding="async"
-                  />
-                ) : null}
-                <Kicker>{categoryLabel(category, lang)}</Kicker>
-                <h2
-                  id={`story-${slug}`}
-                  className="headline w-full text-base leading-tight wrap-anywhere text-ink group-hover:text-accent sm:text-2xl"
+        <ul className={`${GRID} ${count < 3 ? 'mx-auto max-w-3xl' : 'sm:grid-cols-3'}`}>
+          {feed.data.data.map(({ slug, title, category, heroImage }, index) => {
+            // A new edition can have just one delivery. On phones, an odd list
+            // leads with the newest story, followed by complete two-card rows.
+            const lead = index === 0 && count % 2 === 1;
+            const span = single ? 'col-span-2' : lead ? 'col-span-2 sm:col-span-1' : '';
+            const sizes = single
+              ? LEAD_SIZES
+              : pair
+                ? PAIR_SIZES
+                : lead
+                  ? '(min-width: 1024px) 320px, (min-width: 640px) 33vw, 100vw'
+                  : IMAGE_SIZES;
+            const crop = single
+              ? 'aspect-video'
+              : lead
+                ? 'aspect-video sm:aspect-[4/5]'
+                : 'aspect-[4/5]';
+            const heading = single
+              ? 'text-2xl sm:text-4xl'
+              : lead
+                ? 'text-2xl'
+                : 'text-base sm:text-2xl';
+            return (
+              <li key={slug} className={`min-w-0 ${span}`}>
+                <LocaleLink
+                  to={`/article/${slug}`}
+                  state={{ fromInstagram: true }}
+                  aria-labelledby={`story-${slug}`}
+                  className="group flex flex-col items-start gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
                 >
-                  {title}
-                </h2>
-              </LocaleLink>
-            </li>
-          ))}
+                  {heroImage ? (
+                    <img
+                      {...responsiveImage(heroImage, sizes, 400, 500)}
+                      className={`mb-1 h-auto w-full object-cover ${crop}`}
+                      alt={heroImage.alt}
+                      loading={index < 2 ? 'eager' : 'lazy'}
+                      fetchPriority={index === 0 ? 'high' : 'auto'}
+                      decoding="async"
+                    />
+                  ) : null}
+                  <Kicker>{categoryLabel(category, lang)}</Kicker>
+                  <h2
+                    id={`story-${slug}`}
+                    className={`headline w-full text-pretty leading-tight wrap-anywhere text-ink group-hover:text-accent ${heading}`}
+                  >
+                    {title}
+                  </h2>
+                  {lead ? (
+                    <span
+                      className={`font-label text-sm font-semibold text-accent ${single ? '' : 'sm:hidden'}`}
+                    >
+                      {t('openStory')} <span aria-hidden="true">→</span>
+                    </span>
+                  ) : null}
+                </LocaleLink>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>

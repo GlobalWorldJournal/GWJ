@@ -65,6 +65,33 @@ describe('Reader engagement', () => {
     expect(screen.queryByRole('table')).toBeNull();
   });
 
+  it('compares daily results by source and edition using the same snapshot', async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({ data: sample }));
+    vi.stubGlobal('fetch', fetch);
+    fireEvent.click(report());
+    await screen.findByRole('table');
+    const group = screen.getByLabelText('Activity breakdown');
+    fireEvent.change(group, { target: { value: 'days' } });
+    expect(screen.getAllByRole('rowheader').map((el) => el.textContent)).toEqual([
+      '2026-12-18',
+      '2026-12-17',
+      'Total',
+    ]);
+    const latest = () =>
+      within(screen.getByRole('row', { name: /2026-12-18/ }))
+        .getAllByRole('cell')
+        .map((el) => el.textContent);
+    expect(latest()).toEqual(['18', '10', '4', '1']);
+    fireEvent.change(group, { target: { value: 'threads' } });
+    expect(latest()).toEqual(['8', '3', '0', '0']);
+    fireEvent.change(screen.getByLabelText('Report edition'), { target: { value: 'es' } });
+    expect(screen.getByRole('status')).toHaveTextContent(/No activity/);
+    fireEvent.change(group, { target: { value: 'instagram' } });
+    expect(latest()).toEqual(['10', '7', '4', '1']);
+    expect(screen.queryByText('2026-12-17')).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('does not turn malformed data into a reading total and allows retry', async () => {
     const fetch = vi
       .fn()

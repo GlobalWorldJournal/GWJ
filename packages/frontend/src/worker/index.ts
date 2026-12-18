@@ -28,6 +28,7 @@ import {
 } from '@gwj/shared-types';
 import { categoryLabel, translate } from '../lib/dictionary';
 import { indexEditions, profileWriter } from '../lib/authorProfiles';
+import type { StoryLink } from '../lib/relatedReading';
 import { articlesForEdition } from '../lib/readerEdition';
 import {
   articleDataScript,
@@ -336,8 +337,7 @@ function redirect(location: string): Response {
 // outage. Fetch the first page alongside the static assets, under a short deadline.
 const LIST_TIMEOUT_MS = 1200;
 
-async function fetchReaderList(config: Config, signal: AbortSignal, list: ReaderList) {
-  if (!config.apiBaseUrl || signal.aborted) return null;
+function readerListUrl(config: Config, list: ReaderList) {
   const params = new URLSearchParams({
     sort: 'latest',
     limit: String(list.kind === 'home' ? HOME_LIST_SIZE : PAGED_LIST_SIZE),
@@ -346,17 +346,59 @@ async function fetchReaderList(config: Config, signal: AbortSignal, list: Reader
   });
   if (list.kind === 'category') params.set('category', list.category);
   if (list.kind === 'tag') params.set('tag', list.tag);
+  return `${config.apiBaseUrl}/api/articles?${params}`;
+}
+
+// Reuse the public first page already cached for this edition. Never fetch a
+// list from the origin for a story. Validate only link fields, without running
+// body transforms or serializing any of the other articles into the page.
+const linkSchema = PublicArticleSchema.pick({
+  id: true,
+  slug: true,
+  title: true,
+  language: true,
+  category: true,
+  tags: true,
+  publishedAt: true,
+  status: true,
+});
+const MAX_CACHED_PAGE = 512 * 1024;
+
+async function cachedEditionLinks(
+  config: Config,
+  lang: Language,
+  signal: AbortSignal,
+): Promise<StoryLink[]> {
+  const cache = (globalThis.caches as (CacheStorage & { default?: Cache }) | undefined)?.default;
+  if (!cache || signal.aborted) return [];
+  try {
+    const hit = await cache.match(readerListUrl(config, { kind: 'home', lang }));
+    if (!hit?.ok || signal.aborted || Number(hit.headers.get('content-length')) > MAX_CACHED_PAGE)
+      return [];
+    const text = await hit.text();
+    if (signal.aborted || text.length > MAX_CACHED_PAGE) return [];
+    const rows: unknown = JSON.parse(text)?.data;
+    if (!Array.isArray(rows) || rows.length > HOME_LIST_SIZE) return [];
+    const links: StoryLink[] = [];
+    for (const row of rows) {
+      const parsed = linkSchema.safeParse(row);
+      if (parsed.success) links.push(parsed.data);
+    }
+    return links;
+  } catch {
+    return [];
+  }
+}
+
+async function fetchReaderList(config: Config, signal: AbortSignal, list: ReaderList) {
+  if (!config.apiBaseUrl || signal.aborted) return null;
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal.addEventListener('abort', abort, { once: true });
   const timer = setTimeout(abort, LIST_TIMEOUT_MS);
   try {
     const result = await Promise.race([
-      fetchJson(
-        `${config.apiBaseUrl}/api/articles?${params}`,
-        controller.signal,
-        PaginatedPublicArticlesSchema,
-      ),
+      fetchJson(readerListUrl(config, list), controller.signal, PaginatedPublicArticlesSchema),
       new Promise<null>((resolve) =>
         controller.signal.addEventListener('abort', () => resolve(null), { once: true }),
       ),
@@ -451,8 +493,14 @@ async function handleArticle(
     return redirect(canonical);
   }
 
+  // Give the cache only the time already needed to read the SPA shell. On a
+  // miss or slow lookup the browser still builds links from its usual queries.
+  const deadline = new AbortController();
+  const cached = cachedEditionLinks(config, lang, deadline.signal);
   const shell = await getShell(env, request);
   const html = await shell.text();
+  deadline.abort();
+  const links = await Promise.race([cached, Promise.resolve([])]);
   const hero = article.heroImage
     ? responsiveImage(article.heroImage, IMAGE_SIZES.articleHero, 1200, 800)
     : undefined;
@@ -475,7 +523,7 @@ async function handleArticle(
     shell,
     injectRoot(
       injectHead(html, `${metaTags}\n    ${subscribeWithGoogleTags(lang)}`, lang),
-      articleContentHtml(article, hero),
+      articleContentHtml(article, hero, links),
       articleDataScript(article),
     ),
   );
