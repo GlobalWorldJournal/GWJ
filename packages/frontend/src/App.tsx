@@ -210,14 +210,14 @@ function Edition({ lang }: { lang?: Parameters<typeof LanguageProvider>[0]['lang
 }
 
 /**
- * The app shell inside the router: scroll position is restored on back/forward
- * and starts at the top on a new page. Keyed by pathname, so changing only the
- * query (a search, a filter) keeps the reader where they are.
+ * Restore each history entry independently. A new visit from the masthead
+ * must start at the top even if an older entry has the same pathname.
+ * In-place searches and filters opt out of the reset at the call site.
  */
 function Root() {
   return (
     <>
-      <ScrollRestoration getKey={(location) => location.pathname} />
+      <ScrollRestoration />
       <Outlet />
     </>
   );

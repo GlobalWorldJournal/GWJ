@@ -52,6 +52,7 @@ export function ArticleCard({
   className,
   priority = false,
 }: ArticleCardProps) {
+  const Headline = variant === 'lead' ? 'h2' : 'h3';
   const href = `/article/${article.slug}`;
 
   if (variant === 'list') {
@@ -110,11 +111,11 @@ export function ArticleCard({
       {article.kicker ? <Kicker>{article.kicker}</Kicker> : null}
 
       <LocaleLink to={href}>
-        <h3
+        <Headline
           className={`headline text-ink transition-colors group-hover:text-accent ${HEADLINE_SIZE[variant]}`}
         >
           {article.title}
-        </h3>
+        </Headline>
       </LocaleLink>
 
       {showDeck && article.deck ? (

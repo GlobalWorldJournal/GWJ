@@ -73,7 +73,7 @@ export function Dashboard() {
     if (value) next.set(key, value);
     else next.delete(key);
     if (key !== 'page') next.delete('page');
-    setParams(next);
+    setParams(next, { preventScrollReset: true });
   }
 
   function invalidate() {
