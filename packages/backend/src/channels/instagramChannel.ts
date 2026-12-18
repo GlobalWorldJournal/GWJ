@@ -1,6 +1,5 @@
 import {
   isFeaturedWithPhoto,
-  articlePublicUrl,
   LanguageSchema,
   type Article,
   type Language,
@@ -80,12 +79,17 @@ function comparable(text: string): string {
     .trim();
 }
 
-/** Keep the entire canonical URL and avoid repeating a headline as its own summary. */
-function cardText(article: Article, domain: string) {
-  const url = articlePublicUrl(domain, article.language, article.slug);
-  const suffix = `\n\n${url}`;
+// Profile links open the edition's Instagram feed. Article URLs in captions
+// are plain text on the journal's accounts.
+const profilePrompt = {
+  en: 'Read the full story at the link in our bio.',
+  es: 'Lee la noticia completa en el enlace de la bio.',
+  fr: 'Retrouvez l’article complet via le lien en bio.',
+} as const satisfies Record<Language, string>;
+
+function cardText(article: Article) {
+  const suffix = `\n\n${profilePrompt[article.language]}`;
   const budget = CAPTION_LIMIT - suffix.length;
-  if (budget < 1) throw new InstagramError('media', 'article URL exceeds caption limit');
 
   const title = article.title.trim();
   const deck = article.deck?.trim();
@@ -192,7 +196,7 @@ function buildInstagramChannel(
       if (!isFeaturedWithPhoto(article)) return;
       if (!checkpoint) throw new InstagramError('media', 'publishing requires a durable outbox');
       if (!state || state.revision !== article.updatedAt) {
-        const text = cardText(article, env.FEDIVERSE_DOMAIN);
+        const text = cardText(article);
         let imageUrl: string;
         try {
           const card = await render(article, env.CDN_BASE_URL);
