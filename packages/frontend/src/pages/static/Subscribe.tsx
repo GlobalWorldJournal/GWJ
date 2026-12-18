@@ -1,4 +1,5 @@
 import { type Language, telegramChannelFor } from '@gwj/shared-types';
+import { LocaleLink } from '../../lib/locale';
 import { useLang } from '../../lib/i18n';
 
 interface SubscribeCopy {
@@ -25,7 +26,7 @@ const COPY: Record<Language, SubscribeCopy> = {
       '— headlines, analysis, and breaking news as it lands. It is the simplest way to read the Journal without missing a story.',
     button: 'Follow on Telegram',
     moreHeading: 'More ways to follow',
-    more: 'WhatsApp is coming soon. When it launches, you will be able to follow the Journal there too.',
+    more: 'Read the morning newsletter by email or add this edition to your RSS reader.',
   },
   es: {
     title: 'Síganos',
@@ -37,24 +38,24 @@ const COPY: Record<Language, SubscribeCopy> = {
       '— titulares, análisis y noticias de última hora en cuanto se producen. Es la forma más sencilla de leer el Journal sin perderse ninguna historia.',
     button: 'Síganos en Telegram',
     moreHeading: 'Más formas de seguirnos',
-    more: 'WhatsApp llegará pronto. Cuando se lance, también podrá seguir el Journal allí.',
+    more: 'Reciba el boletín de la mañana por correo o añada esta edición a su lector RSS.',
   },
   fr: {
     title: 'Suivez-nous',
     intro:
       'The Global World Journal vous propose un journalisme indépendant venu de tous les coins du monde, avec la profondeur et la clarté nécessaires pour comprendre l’économie, les marchés, la technologie, la politique et les idées qui façonnent notre époque. Le moyen le plus rapide de rester avec nous est de nous suivre sur Telegram.',
-    telegramHeading: 'Suivez-nous sur Telegram',
+    telegramHeading: 'Notre chaîne Telegram en anglais',
     telegramLead: 'Nous publions les lectures essentielles du jour sur notre chaîne Telegram',
     telegramTail:
       '— titres, analyses et dernières nouvelles dès qu’elles tombent. C’est le moyen le plus simple de lire le Journal sans manquer un seul article.',
     button: 'Suivez-nous sur Telegram',
     moreHeading: 'Autres façons de nous suivre',
-    more: 'WhatsApp arrive bientôt. Dès son lancement, vous pourrez aussi y suivre le Journal.',
+    more: 'Recevez le journal du matin par e-mail ou ajoutez l’édition française à votre lecteur RSS.',
   },
 };
 
 export function Subscribe() {
-  const { lang } = useLang();
+  const { lang, t } = useLang();
   const telegram = telegramChannelFor(lang);
   const copy = COPY[lang];
   return (
@@ -92,6 +93,10 @@ export function Subscribe() {
 
         <h2 className="headline text-2xl text-ink">{copy.moreHeading}</h2>
         <p>{copy.more}</p>
+        <div className="flex flex-wrap gap-x-6 gap-y-2 text-accent underline underline-offset-4">
+          <LocaleLink to="/newsletters">{t('newsletters')}</LocaleLink>
+          <LocaleLink to="/rss">{t('rssFeeds')}</LocaleLink>
+        </div>
       </div>
     </div>
   );

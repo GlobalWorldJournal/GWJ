@@ -1,8 +1,8 @@
 // Cloudflare Pages Advanced-Mode worker, bundled to dist/_worker.js at build time.
 // For crawler-facing routes it fetches the backend API and injects per-page
 // <title>, meta description, Open Graph, Twitter card and JSON-LD into the SPA
-// shell. It also generates /sitemap.xml and /feed.xml. Everything else falls
-// through to the static assets (which honor _redirects → SPA fallback).
+// shell. It also generates /sitemap.xml and /feed.xml. Unknown reader URLs
+// keep the SPA shell for readers and return a real 404 for crawlers.
 //
 // Editions are PATH-BASED: English is the canonical root (no prefix), Spanish
 // lives under /es, French under /fr. The edition is read from the leading path
@@ -16,13 +16,10 @@ import {
   DEFAULT_LANGUAGE,
   findWriterBySlug,
   isLanguage,
-  LANGUAGE_LOCALES,
   localePrefix,
-  MENTION_PROFILE_URL,
   PaginatedPublicArticlesSchema,
   PublicArticleSchema,
   SUPPORTED_LANGUAGES,
-  TELEGRAM_CHANNEL_URL,
   WRITERS,
   type Category,
   type Language,
@@ -31,7 +28,22 @@ import {
 } from '@gwj/shared-types';
 import { categoryLabel, translate } from '../lib/dictionary';
 import { articleDataScript } from '../lib/serverData';
-import { fetchJson } from './edgeCache';
+import { API_CACHE_TTL_SECONDS, fetchJson, type ApiResult } from './edgeCache';
+import {
+  articleExtraMeta,
+  breadcrumbJsonLd,
+  DEFAULT_ROBOTS,
+  DEFAULT_SITE_URL,
+  editionUrl,
+  newsArticleJsonLd,
+  organizationJsonLd,
+  shareImage,
+  socialMeta,
+  UNINDEXED_STATIC_PATHS,
+  websiteJsonLd,
+  type JsonLd,
+  type SocialMetaOptions,
+} from './seo';
 import {
   articleDescription,
   articleMeta,
@@ -49,19 +61,12 @@ import { escapeHtml, markdownToHtml } from './markdown';
 import { subscribeWithGoogleTags } from './subscribeWithGoogle';
 import { IMAGE_SIZES, responsiveImage, type ResponsiveImageProps } from '../lib/responsiveImage';
 
-const DEFAULT_SITE_URL = 'https://globalworldjournal.com';
-const TWITTER_HANDLE = '@globalworldjrnl';
-/** Google News recommends headlines of at most 110 characters. */
-const NEWS_HEADLINE_MAX = 110;
 /** The API's page size limit: one article sitemap file per API page. */
 const API_PAGE_SIZE = 50;
 /** Google News only wants articles published in the last two days... */
 const NEWS_WINDOW_MS = 48 * 60 * 60 * 1000;
 /** ...and at most 1,000 of them per news sitemap. */
 const NEWS_MAX_PAGES = 1000 / API_PAGE_SIZE;
-/** Every page may show large image previews in search and Discover. */
-const DEFAULT_ROBOTS = 'max-image-preview:large';
-
 const CATEGORY_SLUGS: readonly string[] = CATEGORIES.map(categorySlug);
 const PREFIXED_LANGUAGES: readonly Language[] = SUPPORTED_LANGUAGES.filter(
   (language) => language !== DEFAULT_LANGUAGE,
@@ -79,29 +84,18 @@ interface Config {
   siteUrl: string;
 }
 
-type JsonLd = Record<string, unknown>;
-
 /**
  * Split a pathname into its edition and the edition-relative remainder.
  * `/es/article/x` → { lang: 'es', rest: '/article/x' }; `/world` → { lang: 'en',
  * rest: '/world' }; `/es` → { lang: 'es', rest: '/' }.
  */
 function splitLang(pathname: string): { lang: Language; rest: string } {
-  const first = pathname.split('/')[1] ?? '';
+  const first = pathname.split('/')[1]?.toLowerCase() ?? '';
   const prefixed = PREFIXED_LANGUAGES.find((language) => language === first);
   if (prefixed) {
     return { lang: prefixed, rest: pathname.slice(`/${first}`.length) || '/' };
   }
   return { lang: DEFAULT_LANGUAGE, rest: pathname };
-}
-
-/** Build a site-absolute URL for an edition-relative path under a given edition. */
-function editionUrl(siteUrl: string, lang: Language, relPath: string): string {
-  const prefix = localePrefix(lang);
-  if (relPath === '/') {
-    return `${siteUrl}${prefix || '/'}`;
-  }
-  return `${siteUrl}${prefix}${relPath}`;
 }
 
 /**
@@ -146,7 +140,7 @@ function articleHreflangLinks(siteUrl: string, article: PublicArticle): string {
   return links.join('\n    ');
 }
 
-/** hreflang for a URL with no article behind it (an unknown article): itself only. */
+/** Error pages have no known translations. */
 function selfHreflangLinks(url: string, lang: Language): string {
   return [
     `<link rel="alternate" hreflang="${lang}" href="${escapeHtml(url)}" />`,
@@ -169,14 +163,17 @@ function escapeXml(value: string): string {
     .replace(/'/g, '&apos;');
 }
 
-async function fetchArticle(config: Config, slug: string, signal: AbortSignal) {
-  if (!config.apiBaseUrl) return null;
-  const payload = await fetchJson(
+async function fetchArticle(
+  config: Config,
+  slug: string,
+  signal: AbortSignal,
+): Promise<ApiResult<PublicArticle>> {
+  if (!config.apiBaseUrl) return { status: 503 };
+  return fetchJson(
     `${config.apiBaseUrl}/api/articles/${encodeURIComponent(slug)}`,
     signal,
+    PublicArticleSchema,
   );
-  const parsed = PublicArticleSchema.safeParse(payload);
-  return parsed.success ? parsed.data : null;
 }
 
 interface ArticlePageQuery {
@@ -197,41 +194,17 @@ async function fetchLatestPage(
     page: String(page),
   });
   if (language) params.set('language', language);
-  const payload = await fetchJson(`${config.apiBaseUrl}/api/articles?${params.toString()}`, signal);
-  const parsed = PaginatedPublicArticlesSchema.safeParse(payload);
-  return parsed.success ? parsed.data : null;
-}
-
-interface ShareImage {
-  url: string;
-  alt?: string;
-  width?: number;
-  height?: number;
-}
-
-/** The default card is strictly for link previews, never an editorial photograph. */
-function shareImage(siteUrl: string, article?: PublicArticle): ShareImage {
-  const custom = article?.seo.ogImage;
-  if (custom && custom !== article?.heroImage?.url) return { url: custom };
-  return (
-    article?.heroImage ?? {
-      url: `${siteUrl}/brand/share.png`,
-      alt: SITE_NAME,
-      width: 1200,
-      height: 630,
-    }
+  const result = await fetchJson(
+    `${config.apiBaseUrl}/api/articles?${params.toString()}`,
+    signal,
+    PaginatedPublicArticlesSchema,
   );
+  return result.status === 200 ? result.data : null;
 }
 
-interface MetaTagOptions {
-  title: string;
-  description: string;
-  url: string;
-  image?: ShareImage;
-  type: 'website' | 'article';
+interface MetaTagOptions extends SocialMetaOptions {
   jsonLd: JsonLd | JsonLd[];
   extraMeta?: { property: string; content: string }[];
-  lang: Language;
   hreflang: string;
   /** The image the page paints first (the article hero), fetched with the HTML. */
   preloadImage?: ResponsiveImageProps;
@@ -247,7 +220,7 @@ function renditionAttributes({ srcSet, sizes }: ResponsiveImageProps, prefix = '
 }
 
 function buildMetaTags(options: MetaTagOptions): string {
-  const { title, description, url, image, type, jsonLd, lang, hreflang } = options;
+  const { title, description, url, jsonLd, hreflang } = options;
   const tags = [`<title>${escapeHtml(title)}</title>`];
   if (options.preloadImage) {
     const { src } = options.preloadImage;
@@ -261,28 +234,9 @@ function buildMetaTags(options: MetaTagOptions): string {
     `<meta name="robots" content="${escapeHtml(options.robots ?? DEFAULT_ROBOTS)}" />`,
     `<link rel="canonical" href="${escapeHtml(url)}" />`,
     hreflang,
-    `<meta property="og:type" content="${escapeHtml(type)}" />`,
-    `<meta property="og:site_name" content="${escapeHtml(SITE_NAME)}" />`,
-    `<meta property="og:locale" content="${LANGUAGE_LOCALES[lang]}" />`,
-    `<meta property="og:title" content="${escapeHtml(title)}" />`,
-    `<meta property="og:description" content="${escapeHtml(description)}" />`,
-    `<meta property="og:url" content="${escapeHtml(url)}" />`,
-    `<meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}" />`,
-    `<meta name="twitter:site" content="${TWITTER_HANDLE}" />`,
-    `<meta name="twitter:title" content="${escapeHtml(title)}" />`,
-    `<meta name="twitter:description" content="${escapeHtml(description)}" />`,
   );
-  if (image) {
-    tags.push(`<meta property="og:image" content="${escapeHtml(image.url)}" />`);
-    tags.push(`<meta name="twitter:image" content="${escapeHtml(image.url)}" />`);
-    if (image.width && image.height) {
-      tags.push(`<meta property="og:image:width" content="${image.width}" />`);
-      tags.push(`<meta property="og:image:height" content="${image.height}" />`);
-    }
-    if (image.alt) {
-      tags.push(`<meta property="og:image:alt" content="${escapeHtml(image.alt)}" />`);
-      tags.push(`<meta name="twitter:image:alt" content="${escapeHtml(image.alt)}" />`);
-    }
+  for (const { attribute, key, content } of socialMeta(options)) {
+    tags.push(`<meta ${attribute}="${escapeHtml(key)}" content="${escapeHtml(content)}" />`);
   }
   for (const meta of options.extraMeta ?? []) {
     tags.push(
@@ -291,25 +245,10 @@ function buildMetaTags(options: MetaTagOptions): string {
   }
   for (const block of Array.isArray(jsonLd) ? jsonLd : [jsonLd]) {
     tags.push(
-      `<script type="application/ld+json">${JSON.stringify(block).replace(/</g, '\\u003c')}</script>`,
+      `<script type="application/ld+json" data-gwj-jsonld>${JSON.stringify(block).replace(/</g, '\\u003c')}</script>`,
     );
   }
   return tags.filter(Boolean).join('\n    ');
-}
-
-function publisherLogo(siteUrl: string): JsonLd {
-  return { '@type': 'ImageObject', url: `${siteUrl}/brand/avatar.png`, width: 1080, height: 1080 };
-}
-
-function organizationJsonLd(siteUrl: string): JsonLd {
-  return {
-    '@context': 'https://schema.org',
-    '@type': 'NewsMediaOrganization',
-    name: SITE_NAME,
-    url: `${siteUrl}/`,
-    logo: publisherLogo(siteUrl),
-    sameAs: [TELEGRAM_CHANNEL_URL, MENTION_PROFILE_URL],
-  };
 }
 
 // Replace the shell's <title> and inject our SEO tags before </head>.
@@ -318,86 +257,13 @@ function injectHead(html: string, metaTags: string, lang: Language): string {
   // correct language.
   let output = html.replace(/<html lang="[^"]*"/i, `<html lang="${lang}"`);
   output = output.replace(/<title>[\s\S]*?<\/title>/i, '');
+  output = output.replace('href="/feed.xml"', `href="${localePrefix(lang)}/feed.xml"`);
   // Drop the static default description so we don't emit two.
   output = output.replace(/<meta\s+name=["']description["'][^>]*>/i, '');
   if (output.includes('</head>')) {
     return output.replace('</head>', () => `    ${metaTags}\n  </head>`);
   }
   return output;
-}
-
-function websiteJsonLd(siteUrl: string): JsonLd {
-  return {
-    '@context': 'https://schema.org',
-    '@type': 'WebSite',
-    name: SITE_NAME,
-    url: `${siteUrl}/`,
-    potentialAction: {
-      '@type': 'SearchAction',
-      target: `${siteUrl}/search?q={search_term_string}`,
-      'query-input': 'required name=search_term_string',
-    },
-  };
-}
-
-function newsArticleJsonLd(article: PublicArticle, url: string, siteUrl: string): JsonLd {
-  const lang = article.language;
-  const jsonLd: JsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'NewsArticle',
-    headline: article.title.slice(0, NEWS_HEADLINE_MAX),
-    description: articleDescription(article),
-    mainEntityOfPage: { '@type': 'WebPage', '@id': url },
-    articleSection: categoryLabel(article.category, lang),
-    inLanguage: lang,
-    isAccessibleForFree: true,
-    author: {
-      '@type': 'Person',
-      name: article.author,
-      url: editionUrl(siteUrl, lang, `/author/${authorSlug(article.author)}`),
-    },
-    publisher: {
-      '@type': 'NewsMediaOrganization',
-      name: SITE_NAME,
-      logo: publisherLogo(siteUrl),
-    },
-  };
-  if (article.kicker) jsonLd.alternativeHeadline = article.deck || article.kicker;
-  if (article.publishedAt) jsonLd.datePublished = article.publishedAt;
-  jsonLd.dateModified = article.updatedAt;
-  if (article.heroImage) jsonLd.image = [article.heroImage.url];
-  // Published corrections, as schema.org asks news publishers to mark them.
-  const corrections = article.corrections ?? [];
-  if (corrections.length > 0) {
-    jsonLd.correction = corrections.map((c) => ({
-      '@type': 'CorrectionComment',
-      text: c.text,
-      datePublished: c.at,
-    }));
-  }
-  return jsonLd;
-}
-
-/** Home › Section › Story, in the article's own edition. */
-function breadcrumbJsonLd(article: PublicArticle, url: string, siteUrl: string): JsonLd {
-  const lang = article.language;
-  const crumbs = [
-    { name: SITE_NAME, item: editionUrl(siteUrl, lang, '/') },
-    {
-      name: categoryLabel(article.category, lang),
-      item: editionUrl(siteUrl, lang, `/${categorySlug(article.category)}`),
-    },
-    { name: article.title, item: url },
-  ];
-  return {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: crumbs.map((crumb, index) => ({
-      '@type': 'ListItem',
-      position: index + 1,
-      ...crumb,
-    })),
-  };
 }
 
 /**
@@ -411,7 +277,9 @@ function articleContentHtml(article: PublicArticle, hero?: ResponsiveImageProps)
   if (article.kicker) parts.push(`<p>${escapeHtml(article.kicker)}</p>`);
   parts.push(`<h1>${escapeHtml(article.title)}</h1>`);
   if (article.deck) parts.push(`<p>${escapeHtml(article.deck)}</p>`);
-  parts.push(`<p>By ${escapeHtml(article.author)}</p>`);
+  parts.push(
+    `<p>${escapeHtml(translate(article.language, 'by'))} ${escapeHtml(article.author)}</p>`,
+  );
   if (hero && article.heroImage) {
     const { alt, caption } = article.heroImage;
     parts.push(
@@ -442,7 +310,15 @@ async function getShell(env: Env, request: Request): Promise<Response> {
   // body. "/" is served as index.html with 200. ASSETS never re-invokes this
   // worker, so there is no loop.
   const origin = new URL(request.url).origin;
-  return env.ASSETS.fetch(new Request(`${origin}/`, request));
+  // A previous page's conditional headers cannot validate a different article.
+  return env.ASSETS.fetch(new Request(`${origin}/`, { signal: request.signal }));
+}
+
+/** Keep temporary outages out of shared caches and let crawlers retry the page. */
+function unavailable(body: string | null = null, headers = new Headers()): Response {
+  headers.set('retry-after', String(API_CACHE_TTL_SECONDS));
+  headers.set('cache-control', 'no-store');
+  return new Response(body, { status: 503, headers });
 }
 
 function withHtmlBody(shellResponse: Response, html: string, status = 200): Response {
@@ -452,7 +328,32 @@ function withHtmlBody(shellResponse: Response, html: string, status = 200): Resp
   headers.delete('content-length');
   headers.delete('content-encoding');
   headers.delete('location');
+  headers.delete('etag');
+  headers.delete('last-modified');
+  if (status === 503 || !shellResponse.ok) return unavailable(html, headers);
   return new Response(html, { status, headers });
+}
+
+async function readerError(
+  env: Env,
+  request: Request,
+  config: Config,
+  lang: Language,
+  status: 404 | 503,
+): Promise<Response> {
+  const shell = await getShell(env, request);
+  const url = `${config.siteUrl}${new URL(request.url).pathname}`;
+  const metaTags = buildMetaTags({
+    ...(status === 404
+      ? { ...notFoundMeta(lang), robots: 'noindex' }
+      : { title: SITE_NAME, description: translate(lang, 'loadingError') }),
+    url,
+    type: 'website',
+    jsonLd: websiteJsonLd(config.siteUrl),
+    lang,
+    hreflang: selfHreflangLinks(url, lang),
+  });
+  return withHtmlBody(shell, injectHead(await shell.text(), metaTags, lang), status);
 }
 
 /** A 301 permanent redirect to an absolute URL (for legacy/wrong-locale URLs). */
@@ -500,27 +401,9 @@ async function handleArticle(
   slug: string,
   reqLang: Language,
 ): Promise<Response> {
-  const shell = await getShell(env, request);
-  const html = await shell.text();
-  const article = await fetchArticle(config, slug, request.signal);
-
-  if (!article) {
-    // No such (published) article: a real 404 for crawlers — not a soft-404
-    // page with a 200 — still carrying the shell so readers see the SPA's page.
-    const url = editionUrl(config.siteUrl, reqLang, `/article/${slug}`);
-    const metaTags = buildMetaTags({
-      title: SITE_NAME,
-      description: notFoundMeta(reqLang).description,
-      url,
-      type: 'website',
-      jsonLd: websiteJsonLd(config.siteUrl),
-      lang: reqLang,
-      hreflang: selfHreflangLinks(url, reqLang),
-      robots: 'noindex',
-    });
-    return withHtmlBody(shell, injectHead(html, metaTags, reqLang), 404);
-  }
-
+  const result = await fetchArticle(config, slug, request.signal);
+  if (result.status !== 200) return readerError(env, request, config, reqLang, result.status);
+  const article = result.data;
   const lang = article.language;
   const canonical = editionUrl(config.siteUrl, lang, `/article/${article.slug}`);
 
@@ -531,17 +414,11 @@ async function handleArticle(
     return redirect(canonical);
   }
 
+  const shell = await getShell(env, request);
+  const html = await shell.text();
   const hero = article.heroImage
     ? responsiveImage(article.heroImage, IMAGE_SIZES.articleHero, 1200, 800)
     : undefined;
-  const extraMeta = [
-    { property: 'article:section', content: categoryLabel(article.category, lang) },
-    { property: 'article:author', content: article.author },
-  ];
-  if (article.publishedAt) {
-    extraMeta.push({ property: 'article:published_time', content: article.publishedAt });
-  }
-  extraMeta.push({ property: 'article:modified_time', content: article.updatedAt });
   const metaTags = buildMetaTags({
     ...articleMeta(article),
     url: canonical,
@@ -551,7 +428,7 @@ async function handleArticle(
       newsArticleJsonLd(article, canonical, config.siteUrl),
       breadcrumbJsonLd(article, canonical, config.siteUrl),
     ],
-    extraMeta,
+    extraMeta: articleExtraMeta(article),
     lang,
     hreflang: articleHreflangLinks(config.siteUrl, article),
     preloadImage: hero,
@@ -592,6 +469,7 @@ function handleCategory(
 
 function handleAuthor(env: Env, request: Request, config: Config, slug: string, lang: Language) {
   const writer = findWriterBySlug(slug);
+  if (!writer) return readerError(env, request, config, lang, 404);
   return renderIndexPage(
     env,
     request,
@@ -641,12 +519,6 @@ function handleTag(env: Env, request: Request, config: Config, tag: string, lang
 }
 
 /** A footer/static page (About, Careers, Terms…): its name, in the edition's language. */
-/** Pages reached only from an emailed link (it carries a one-time token): never indexed. */
-const UNINDEXED_STATIC_PATHS: ReadonlySet<string> = new Set([
-  '/newsletter/confirm',
-  '/newsletter/unsubscribe',
-]);
-
 function handleStaticPage(
   env: Env,
   request: Request,
@@ -710,7 +582,8 @@ function articleUrl(config: Config, article: PublicArticle): string {
  */
 async function handleSitemapIndex(request: Request, config: Config): Promise<Response> {
   const first = await fetchLatestPage(config, request.signal, { page: 1 });
-  const pages = Math.max(1, first?.pagination.totalPages ?? 1);
+  if (!first) return unavailable();
+  const pages = Math.max(1, first.pagination.totalPages);
   const locs = [
     `${config.siteUrl}/sitemap-pages.xml`,
     `${config.siteUrl}/sitemap-news.xml`,
@@ -729,6 +602,16 @@ function handleSitemapPages(config: Config): Response {
   const urls: SitemapUrl[] = [];
   for (const lang of SUPPORTED_LANGUAGES) {
     urls.push({ loc: editionUrl(config.siteUrl, lang, '/') });
+    for (const path of [
+      '/about',
+      '/contact',
+      '/corrections',
+      '/newsletters',
+      '/subscribe',
+      '/rss',
+    ]) {
+      urls.push({ loc: editionUrl(config.siteUrl, lang, path) });
+    }
     for (const slug of CATEGORY_SLUGS)
       urls.push({ loc: editionUrl(config.siteUrl, lang, `/${slug}`) });
     for (const writer of WRITERS) {
@@ -745,8 +628,9 @@ async function handleSitemapArticles(
   page: number,
 ): Promise<Response> {
   const result = await fetchLatestPage(config, request.signal, { page });
+  if (!result) return unavailable();
   return urlset(
-    (result?.data ?? []).map((article) => ({
+    result.data.map((article) => ({
       loc: articleUrl(config, article),
       lastmod: article.updatedAt,
     })),
@@ -759,7 +643,7 @@ async function handleSitemapNews(request: Request, config: Config): Promise<Resp
   const recent: PublicArticle[] = [];
   for (let page = 1; page <= NEWS_MAX_PAGES; page += 1) {
     const result = await fetchLatestPage(config, request.signal, { page });
-    if (!result) break;
+    if (!result) return unavailable();
     const fresh = result.data.filter((a) => a.publishedAt && Date.parse(a.publishedAt) >= cutoff);
     recent.push(...fresh);
     // Newest first: once a page holds an older story, every later page is older.
@@ -781,8 +665,9 @@ async function handleSitemapNews(request: Request, config: Config): Promise<Resp
 /** RSS 2.0 for ONE edition, newest first, with the hero image as Media RSS. */
 async function handleFeed(request: Request, config: Config, lang: Language): Promise<Response> {
   const result = await fetchLatestPage(config, request.signal, { page: 1, language: lang });
+  if (!result) return unavailable();
   const selfUrl = editionUrl(config.siteUrl, lang, '/feed.xml');
-  const items = (result?.data ?? [])
+  const items = result.data
     .map((a) => {
       const link = articleUrl(config, a);
       const image = a.heroImage?.url;
@@ -811,7 +696,10 @@ async function handleFeed(request: Request, config: Config, lang: Language): Pro
       `    <link>${escapeXml(editionUrl(config.siteUrl, lang, '/'))}</link>\n` +
       `    <atom:link href="${escapeXml(selfUrl)}" rel="self" type="application/rss+xml" />\n` +
       `    <description>${escapeXml(translate(lang, 'metaFeedDescription'))}</description>\n` +
-      `    <language>${lang}</language>\n${items}\n  </channel>\n</rss>`,
+      `    <language>${lang}</language>\n` +
+      `    <image><url>${escapeXml(config.siteUrl)}/favicon.png</url><title>${escapeXml(SITE_NAME)}</title>` +
+      `<link>${escapeXml(editionUrl(config.siteUrl, lang, '/'))}</link><width>64</width><height>64</height></image>\n` +
+      `${items}\n  </channel>\n</rss>`,
     'application/rss+xml',
   );
 }
@@ -885,74 +773,85 @@ export default {
 
     // A version or language query on a static brand URL must not localize it.
     if (
-      request.method !== 'GET' ||
+      (request.method !== 'GET' && request.method !== 'HEAD') ||
       pathname.startsWith('/brand/') ||
       pathname.startsWith('/favicon.')
     ) {
       return env.ASSETS.fetch(request);
     }
 
-    // Legacy ?lang= URLs → 301 to the path-based equivalent (before routing).
-    const legacyTarget = legacyLangRedirect(url, config);
-    if (legacyTarget) {
-      return redirect(legacyTarget);
-    }
-
-    if (pathname === '/sitemap.xml') return handleSitemapIndex(request, config);
-    if (pathname === '/sitemap-pages.xml') return handleSitemapPages(config);
-    if (pathname === '/sitemap-news.xml') return handleSitemapNews(request, config);
-    const articleSitemap = /^\/sitemap-articles-(\d+)\.xml$/.exec(pathname)?.[1];
-    if (articleSitemap) return handleSitemapArticles(request, config, Number(articleSitemap));
-
-    // Feeds are per edition: /feed.xml (and the legacy /rss.xml) is English.
-    const feed = /^(?:\/([a-z]{2}))?\/(?:feed|rss)\.xml$/.exec(pathname);
-    if (feed) {
-      const feedLang = feed[1] ?? DEFAULT_LANGUAGE;
-      if (isLanguage(feedLang)) return handleFeed(request, config, feedLang);
-    }
-
-    // Resolve the edition from the leading path segment, then match the route on
-    // the edition-relative remainder.
-    const { lang, rest } = splitLang(pathname);
-
-    if (rest === '/') {
-      return handleHome(env, request, config, lang);
-    }
-
-    const articleSlug = /^\/article\/([^/]+)\/?$/.exec(rest)?.[1];
-    if (articleSlug) {
-      return handleArticle(env, request, config, decodeURIComponent(articleSlug), lang);
-    }
-
-    const author = /^\/author\/([^/]+)\/?$/.exec(rest)?.[1];
-    if (author) {
-      return handleAuthor(env, request, config, decodeURIComponent(author).toLowerCase(), lang);
-    }
-
-    if (rest === '/search' || rest === '/search/') {
-      return handleSearch(env, request, config, lang);
-    }
-
-    const tag = /^\/tag\/([^/]+)\/?$/.exec(rest)?.[1];
-    if (tag) {
-      return handleTag(env, request, config, decodeURIComponent(tag), lang);
-    }
-
-    const staticPath = rest.length > 1 ? rest.replace(/\/$/, '') : rest;
-    const staticPage = staticMeta(staticPath, lang);
-    if (staticPage) {
-      return handleStaticPage(env, request, config, staticPath, staticPage, lang);
-    }
-
-    const section = /^\/([^/]+)\/?$/.exec(rest)?.[1];
-    if (section) {
-      const slug = decodeURIComponent(section).toLowerCase();
-      const category = CATEGORIES.find((c) => categorySlug(c) === slug);
-      if (category) {
-        return handleCategory(env, request, config, category, lang);
-      }
-    }
-
-    return env.ASSETS.fetch(request);
+    // HEAD probes should see the same status and cache policy as a crawler's GET.
+    const response = await readerResponse(request, env, url, config);
+    return request.method === 'HEAD' ? new Response(null, response) : response;
   },
 };
+
+async function readerResponse(
+  request: Request,
+  env: Env,
+  url: URL,
+  config: Config,
+): Promise<Response> {
+  const { pathname } = url;
+  // Legacy ?lang= URLs → 301 to the path-based equivalent (before routing).
+  const legacyTarget = legacyLangRedirect(url, config);
+  if (legacyTarget) {
+    return redirect(legacyTarget);
+  }
+
+  if (pathname === '/sitemap.xml') return handleSitemapIndex(request, config);
+  if (pathname === '/sitemap-pages.xml') return handleSitemapPages(config);
+  if (pathname === '/sitemap-news.xml') return handleSitemapNews(request, config);
+  const articleSitemap = /^\/sitemap-articles-(\d+)\.xml$/.exec(pathname)?.[1];
+  if (articleSitemap) return handleSitemapArticles(request, config, Number(articleSitemap));
+
+  // Feeds are per edition: /feed.xml (and the legacy /rss.xml) is English.
+  const feed = /^(?:\/([a-z]{2}))?\/(?:feed|rss)\.xml$/.exec(pathname);
+  if (feed) {
+    const feedLang = feed[1] ?? DEFAULT_LANGUAGE;
+    if (isLanguage(feedLang)) return handleFeed(request, config, feedLang);
+  }
+
+  // Resolve the edition from the leading path segment, then match the route on
+  // the edition-relative remainder.
+  const { lang, rest } = splitLang(pathname);
+
+  if (rest === '/') {
+    return handleHome(env, request, config, lang);
+  }
+
+  // Decode each path component once so a tag may contain an encoded slash.
+  // Invalid percent encodings should reach the same localized 404 as other bad URLs.
+  let segments: string[];
+  try {
+    segments = rest.slice(1).replace(/\/+$/, '').split('/').map(decodeURIComponent);
+  } catch {
+    return readerError(env, request, config, lang, 404);
+  }
+  const route = segments[0]?.toLowerCase();
+  const value = segments[1];
+  if (segments.length === 2 && value) {
+    if (route === 'article') return handleArticle(env, request, config, value, lang);
+    if (route === 'author') return handleAuthor(env, request, config, value.toLowerCase(), lang);
+    if (route === 'tag') return handleTag(env, request, config, value, lang);
+  }
+  if (segments.length === 1) {
+    if (route === 'search') return handleSearch(env, request, config, lang);
+    const category = CATEGORIES.find((c) => categorySlug(c) === route);
+    if (category) return handleCategory(env, request, config, category, lang);
+  }
+  const staticPath = `/${segments.join('/').toLowerCase()}`;
+  const staticPage = staticMeta(staticPath, lang);
+  if (staticPage) return handleStaticPage(env, request, config, staticPath, staticPage, lang);
+
+  // Preserve the CMS and files handled by Pages, but do not let the SPA's
+  // catch-all rewrite return an indexable homepage for a missing reader URL.
+  if (
+    route === 'admin' ||
+    /^\/(assets|ads|\.well-known|cdn-cgi)\//.test(pathname) ||
+    /\.[^/]+$/.test(pathname)
+  ) {
+    return env.ASSETS.fetch(request);
+  }
+  return readerError(env, request, config, lang, 404);
+}

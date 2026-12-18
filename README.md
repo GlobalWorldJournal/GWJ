@@ -1,6 +1,16 @@
-# Global World Journal (GWJ)
+<p align="center">
+  <a href="https://globalworldjournal.com/"><img src="packages/frontend/public/brand/avatar.png" width="104" height="104" alt="GWJ" /></a>
+</p>
 
-WSJ-style news site for **Global World Journal** — a public reader site, an admin CMS, and a remote **MCP server** so AI agents can manage the newspaper.
+<h1 align="center">The Global World Journal</h1>
+
+<p align="center">
+  <a href="https://globalworldjournal.com/">English</a> ·
+  <a href="https://globalworldjournal.com/es">Español</a> ·
+  <a href="https://globalworldjournal.com/fr">Français</a>
+</p>
+
+The Journal's public newspaper, editorial CMS and MCP server share this repository. See the [newsroom guide](docs/AI-NEWSROOM-PROMPT.md), [brand artwork](packages/frontend/public/brand) and [Telegram avatar kit](docs/brand/telegram).
 
 > **Independent project.** GWJ has nothing to do with the Oxy ecosystem. It uses none of the `@oxyhq/*` packages, Oxy auth/SSO, Oxy infra, or Oxy agents. See `AGENTS.md`.
 

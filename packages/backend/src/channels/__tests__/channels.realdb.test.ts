@@ -552,8 +552,27 @@ describe('telegram channel', () => {
     expect(body.caption).toContain('<b>Markets &lt;Rally&gt; &amp; Climb</b>');
     expect(body.caption).toContain('Stocks surged.');
     expect(body.caption).toContain(
-      'Read: https://globalworldjournal.com/article/markets-rally-today',
+      '<a href="https://globalworldjournal.com/article/markets-rally-today">Read the full story</a>',
     );
+  });
+
+  it('keeps the localized link intact when the deck would overflow a photo caption', async () => {
+    const tg = telegramChannels(makeEnv({ TELEGRAM_BOT_TOKEN: 'BOT123' }))[0];
+    if (!tg) throw new Error('telegram channel missing');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(sentReply());
+    await tg.publish(
+      makeArticle({
+        language: 'en',
+        title: 'A & B',
+        deck: 'Full paragraph. '.repeat(80),
+        heroImage: { url: 'https://cdn.example.test/articles/hero.jpg', alt: 'floor' },
+      }),
+      DELIVERY,
+    );
+    const caption = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body)).caption;
+    expect(caption).toContain('<b>A &amp; B</b>');
+    expect(caption).not.toContain('Full paragraph');
+    expect(caption).toContain('>Read the full story</a>');
   });
 
   it('falls back to sendMessage when there is no hero image', async () => {
@@ -570,7 +589,9 @@ describe('telegram channel', () => {
     expect(String(url)).toBe('https://api.telegram.org/botBOT123/sendMessage');
     const body = JSON.parse(String((init as RequestInit).body));
     expect(body.text).toContain('<b>Markets Rally</b>');
-    expect(body.text).toContain('Read: https://globalworldjournal.com/article/markets-rally-today');
+    expect(body.text).toContain(
+      '<a href="https://globalworldjournal.com/article/markets-rally-today">Read the full story</a>',
+    );
     expect(body.chat_id).toBe('@GWJOfficial');
     expect(body.photo).toBeUndefined();
   });
@@ -835,11 +856,11 @@ describe('telegram channel — language routing through the outbox', () => {
     const spanish = bodies.find((b) => (b.caption ?? b.text)?.includes('Spanish Story'));
     expect(english?.chat_id).toBe('@GWJOfficial');
     expect(english?.caption ?? english?.text).toContain(
-      'Read: https://globalworldjournal.com/article/english-story',
+      '<a href="https://globalworldjournal.com/article/english-story">Read the full story</a>',
     );
     expect(spanish?.chat_id).toBe('@gwj_ES');
     expect(spanish?.caption ?? spanish?.text).toContain(
-      'Read: https://globalworldjournal.com/es/article/spanish-story',
+      '<a href="https://globalworldjournal.com/es/article/spanish-story">Leer la noticia completa</a>',
     );
   });
 });

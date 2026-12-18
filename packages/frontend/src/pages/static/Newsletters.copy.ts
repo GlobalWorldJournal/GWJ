@@ -118,10 +118,10 @@ const FR: NewslettersCopy = {
     },
   ],
   followTitle: 'Comment nous suivre',
-  followBefore: 'Rejoignez-nous sur Telegram à l’adresse',
+  followBefore: 'Rejoignez notre chaîne en anglais sur Telegram à l’adresse',
   followAfter:
     'et recevez chaque édition dès sa publication. Vous pouvez quitter la chaîne à tout moment, directement depuis Telegram.',
-  followButton: 'Suivre sur Telegram',
+  followButton: 'Suivre sur Telegram (anglais)',
   whatsappBefore:
     'WhatsApp est prévu prochainement. Pour découvrir toutes les façons de suivre le Journal, consultez',
   followUsLink: 'Suivez-nous',

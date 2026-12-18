@@ -17,7 +17,7 @@ function resolveCategory(slug: string | undefined): CategoryName | null {
   if (!slug) {
     return null;
   }
-  return CATEGORIES.find((category) => categorySlug(category) === slug) ?? null;
+  return CATEGORIES.find((category) => categorySlug(category) === slug.toLowerCase()) ?? null;
 }
 
 export function Category() {

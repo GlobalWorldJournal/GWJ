@@ -6,7 +6,7 @@ import { useLang } from '../lib/i18n';
 import { LocaleLink, localizePath } from '../lib/locale';
 import { categoryLabel } from '../lib/dictionary';
 import { articleMeta } from '../lib/pageMeta';
-import { usePageMeta } from '../lib/usePageMeta';
+import { readerSiteUrl, usePageMeta } from '../lib/usePageMeta';
 import { Kicker } from '../components/Kicker';
 import { Byline } from '../components/Byline';
 import { ArticleBody } from '../components/ArticleBody';
@@ -60,7 +60,8 @@ export function ArticlePage() {
 
   // These run in parallel with (and never block) the article query. The hooks
   // are always called; the queries self-gate via `enabled`/derived inputs.
-  usePageMeta(data ? articleMeta(data) : null);
+  const story = isError ? undefined : data;
+  usePageMeta(story ? articleMeta(story) : null, story);
   const editionQuery = useEditionArticles(lang);
   const categoryQuery = useCategoryArticles(data?.category, lang);
   useReportView(data?.id);
@@ -82,9 +83,8 @@ export function ArticlePage() {
   }
 
   const article = data;
-  // An old slug resolves (via the API's 301) to the story's current one: move the
-  // address bar to the canonical URL instead of serving the story at a stale path.
-  if (article.slug !== slug) {
+  // Mirror the worker's redirect for an old slug or the wrong edition prefix.
+  if (article.slug !== slug || article.language !== lang) {
     return <Navigate to={localizePath(article.language, `/article/${article.slug}`)} replace />;
   }
   const editionPool = editionQuery.data?.data ?? [];
@@ -183,7 +183,7 @@ export function ArticlePage() {
               title={article.title}
               url={new URL(
                 localizePath(article.language, `/article/${article.slug}`),
-                window.location.origin,
+                readerSiteUrl(),
               ).toString()}
             />
             <PreferredSourceLink />

@@ -272,7 +272,7 @@ const FR: Record<DictKey, string> = {
   authorCovers: '{x} couvre {y} pour The Global World Journal.',
   authorNoStories: '{x} n’a encore rien publié dans cette édition.',
   skipToContent: 'Aller au contenu',
-  onTelegram: 'The Global World Journal sur Telegram',
+  onTelegram: 'The Global World Journal sur Telegram (en anglais)',
   onMention: 'The Global World Journal sur Mention',
   preferredSource: 'Ajoutez The Global World Journal à vos sources préférées sur Google',
   sections: 'Rubriques',
@@ -299,7 +299,7 @@ const FR: Record<DictKey, string> = {
 
   follow: 'Suivre',
   followOnTelegram: 'Suivez-nous sur Telegram',
-  railFollowLine: 'L’essentiel du jour, sur Telegram.',
+  railFollowLine: 'L’essentiel du jour en anglais sur Telegram.',
 
   sectionsTitle: 'Rubriques',
   customerService: 'Service client',

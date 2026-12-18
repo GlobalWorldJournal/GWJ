@@ -23,6 +23,7 @@ const DESCRIPTION_MAX = 200;
 export interface PageMeta {
   title: string;
   description: string;
+  notFound?: boolean;
 }
 
 /** `Page — The Global World Journal`. */
@@ -82,6 +83,7 @@ export function notFoundMeta(lang: Language): PageMeta {
   return {
     title: titled(translate(lang, 'notFoundTitle')),
     description: translate(lang, 'metaNotFoundDescription'),
+    notFound: true,
   };
 }
 
@@ -113,12 +115,12 @@ const STATIC_PAGE_KEYS: Record<string, string> = {
 
 /** Whether an edition-relative path is one of the footer/static pages. */
 export function isStaticPagePath(path: string): boolean {
-  return path in STATIC_PAGE_KEYS;
+  return path.toLowerCase() in STATIC_PAGE_KEYS;
 }
 
 /** The page's meta for a footer/static page, or null for any other path. */
 export function staticMeta(path: string, lang: Language): PageMeta | null {
-  const key = STATIC_PAGE_KEYS[path];
+  const key = STATIC_PAGE_KEYS[path.toLowerCase()];
   if (!key) return null;
   const name = translate(lang, key);
   return {
