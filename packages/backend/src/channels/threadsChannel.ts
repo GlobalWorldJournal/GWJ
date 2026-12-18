@@ -13,12 +13,13 @@ import {
   SOCIAL_CARD_PREFIX,
 } from '../services/articleCardService';
 import type { UploadService } from '../services/uploadService';
-import type { PublishChannel } from './types';
+import { DeliveryWait, type PublishChannel } from './types';
 import { checkEditionProfile, THREADS_GRAPH } from './metaIdentity';
 
 const GRAPH = THREADS_GRAPH;
 const POST_LIMIT = 500;
 const ALT_LIMIT = 1_000;
+const MIN_CONTAINER_AGE_MS = 30_000;
 const REQUEST_TIMEOUT_MS = 10_000;
 const id = z.string().regex(/^[1-9]\d*$/);
 const containerSchema = z.object({
@@ -27,6 +28,7 @@ const containerSchema = z.object({
   containerId: id,
   revision: z.string().min(1),
   submitted: z.boolean(),
+  publishAfter: z.number().int().positive().optional(),
 });
 type Container = z.infer<typeof containerSchema>;
 type Account = { accountId: string; token: string };
@@ -99,9 +101,13 @@ function caption(article: Article, domain: string) {
   };
 }
 
+type Stage = 'create' | 'status' | 'publish' | 'delete';
+const graphCode = z.number().int().nonnegative().max(2_147_483_647);
+
 /** Errors end up in channel_jobs and logs. Keep credentials and remote messages out of both. */
 async function graph(
   account: Account,
+  stage: Stage,
   method: 'GET' | 'POST' | 'DELETE',
   path: string,
   fields?: Record<string, string>,
@@ -116,37 +122,40 @@ async function graph(
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch {
-    throw new Error('Threads network request failed');
+    throw new Error(`Threads ${stage}: network request failed`);
   }
-  if (!response.ok) throw new Error(`Threads request failed, HTTP ${response.status}`);
-  try {
-    const data = z.record(z.unknown()).parse(await response.json());
-    if (!data.error) return data;
-  } catch {
-    throw new Error('Threads returned an unreadable response');
+  const data = z.record(z.unknown()).safeParse(await response.json().catch(() => null));
+  if (response.ok && data.success && !data.data.error) return data.data;
+  const error = z.record(z.unknown()).safeParse(data.success ? data.data.error : null);
+  const details = [`Threads ${stage}: HTTP ${response.status}`];
+  if (error.success) {
+    for (const field of ['code', 'error_subcode']) {
+      const parsed = graphCode.safeParse(error.data[field]);
+      if (parsed.success) details.push(`${field}=${parsed.data}`);
+    }
   }
-  throw new Error('Threads returned an error');
+  throw new Error(details.join(' '));
 }
 
-function responseId(data: Record<string, unknown>): string {
+function responseId(data: Record<string, unknown>, stage: Stage): string {
   const parsed = id.safeParse(data.id);
-  if (!parsed.success) throw new Error('Threads returned no valid ID');
+  if (!parsed.success) throw new Error(`Threads ${stage}: no valid ID`);
   return parsed.data;
 }
 
 async function statusOf(account: Account, containerId: string): Promise<unknown> {
-  const status = await graph(account, 'GET', `/${containerId}?fields=status`);
+  const status = await graph(account, 'status', 'GET', `/${containerId}?fields=status`);
   if (status.id !== undefined && status.id !== containerId) {
-    throw new Error('Threads returned a different container');
+    throw new Error('Threads status: different container');
   }
   return status.status;
 }
 
 async function publishContainer(account: Account, containerId: string): Promise<string> {
-  const result = await graph(account, 'POST', `/${account.accountId}/threads_publish`, {
+  const result = await graph(account, 'publish', 'POST', `/${account.accountId}/threads_publish`, {
     creation_id: containerId,
   });
-  return responseId(result);
+  return responseId(result, 'publish');
 }
 
 /**
@@ -211,24 +220,31 @@ function threadsChannel(
         } catch {
           throw new Error('Threads could not prepare the article card');
         }
-        const container = await graph(account, 'POST', `/${accountId}/threads`, {
+        const container = await graph(account, 'create', 'POST', `/${accountId}/threads`, {
           media_type: 'IMAGE',
           is_carousel_item: 'false',
           image_url: imageUrl,
           ...message,
         });
+        // Measure from the creation response, even if this batch started much earlier.
+        const publishAfter = Date.now() + MIN_CONTAINER_AGE_MS;
         state = {
           accountId,
           language,
-          containerId: responseId(container),
+          containerId: responseId(container, 'create'),
+          publishAfter,
           revision: article.updatedAt,
           submitted: false,
         };
         await checkpoint(state);
+        return new DeliveryWait(new Date(publishAfter));
+      }
+      if (state.publishAfter !== undefined && Date.now() < state.publishAfter) {
+        return new DeliveryWait(new Date(state.publishAfter));
       }
       // Probe once per outbox pass. Backoff gives Meta time without blocking other channels.
       const status = await statusOf(account, state.containerId);
-      if (status !== 'FINISHED') throw new Error('Threads container not ready to publish');
+      if (status !== 'FINISHED') throw new Error('Threads status: container not ready to publish');
       await checkpoint({ ...state, submitted: true });
       return { accountId, language, mediaId: await publishContainer(account, state.containerId) };
     },
@@ -242,11 +258,11 @@ function threadsChannel(
         if (!state.submitted) return;
         mediaId = await recoverMediaId(account, state.containerId);
       } else {
-        mediaId = responseId({ id: ref.mediaId });
+        mediaId = responseId({ id: ref.mediaId }, 'delete');
       }
-      const result = await graph(account, 'DELETE', `/${mediaId}`);
+      const result = await graph(account, 'delete', 'DELETE', `/${mediaId}`);
       if (result.success !== true || result.deleted_id !== mediaId) {
-        throw new Error('Threads withdrawal unconfirmed');
+        throw new Error('Threads delete: withdrawal unconfirmed');
       }
     },
   };

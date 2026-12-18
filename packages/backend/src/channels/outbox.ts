@@ -8,8 +8,8 @@ import {
   removeChannelPost,
   saveDeliveryProgress,
 } from './channelPosts';
-import { claimDueJobs, completeJob, failJob, retryJob } from './jobRepository';
-import type { PublishChannel } from './types';
+import { claimDueJobs, completeJob, deferJob, failJob, retryJob } from './jobRepository';
+import { DeliveryWait, type PublishChannel } from './types';
 
 /** How often each backend task looks for due jobs. */
 export const OUTBOX_INTERVAL_MS = 5_000;
@@ -28,7 +28,10 @@ export function backoffMs(attempts: number): number {
 }
 
 /** Carry out one job against its channel. Throws on a failure worth retrying. */
-async function runJob(job: ChannelJobRow, channel: PublishChannel): Promise<void> {
+async function runJob(
+  job: ChannelJobRow,
+  channel: PublishChannel,
+): Promise<DeliveryWait | undefined> {
   if (job.action === 'retract') {
     // A very late worker must neither retract nor forget a subsequent republication.
     const post = await channelPostFor(
@@ -49,7 +52,7 @@ async function runJob(job: ChannelJobRow, channel: PublishChannel): Promise<void
   // (or moved to an edition this channel does not serve) since the job was
   // queued has nothing left to distribute here.
   const row = await findArticleById(job.articleId);
-  if (!row || row.status !== 'published' || !channel.servesLanguage(row.language)) return;
+  if (row?.status !== 'published' || !channel.servesLanguage(row.language)) return;
   const article = rowToArticle(row);
   const post = await channelPostFor(job.articleId, job.channel);
   const pending = channel.usesCheckpoints && post?.ref._pendingDeliveryId !== undefined;
@@ -75,11 +78,13 @@ async function runJob(job: ChannelJobRow, channel: PublishChannel): Promise<void
         pending: post?.ref,
         checkpoint: (progress) => saveDeliveryProgress(job, progress, article.updatedAt),
       });
+      if (ref instanceof DeliveryWait) return ref;
       if (ref) await saveDeliveryProgress(job, ref);
       else if (post) await cancelUnsubmittedDelivery(job, post);
       return;
     }
     const ref = await channel.publish(article, { deliveryId: job.id });
+    if (ref instanceof DeliveryWait) throw new Error('A deferred delivery needs a checkpoint');
     if (ref) await recordChannelPost(job.articleId, job.channel, ref);
     return;
   }
@@ -114,7 +119,11 @@ export async function processDueJobs(
     }
     const attempt = channel.usesCheckpoints ? job : job.id;
     try {
-      await runJob(job, channel);
+      const wait = await runJob(job, channel);
+      if (wait) {
+        await deferJob(job, wait.until);
+        continue;
+      }
       await completeJob(attempt);
       logger.info('channel job done', { ...meta, attempts: job.attempts });
     } catch (err) {

@@ -19,7 +19,8 @@ for (const channel of ['instagram', 'instagram-story', 'threads'] as const) {
   }
 }
 
-type Evidence = Pick<ChannelJobRow, 'action' | 'status' | 'attempts'> & {
+type Evidence = Pick<ChannelJobRow, 'action' | 'status'> & {
+  hasError: boolean;
   hasRecord: boolean;
   confirmed: boolean;
   submitted: boolean;
@@ -36,7 +37,7 @@ function deliveryState(row: Evidence): SocialDelivery['status'] {
     if (row.submitted && !row.processing) return 'review';
     if (row.status === 'done') return row.hasRecord ? 'review' : 'skipped';
   }
-  return row.attempts > 0 && !row.processing ? 'retrying' : 'pending';
+  return row.hasError && !row.processing ? 'retrying' : 'pending';
 }
 
 /** Read-only. Narrow the descending job scan before the indexed joins. A single
@@ -51,7 +52,7 @@ export async function recentSocialDeliveries(): Promise<SocialDeliveries> {
       channel: jobs.channel,
       action: jobs.action,
       status: jobs.status,
-      attempts: jobs.attempts,
+      hasError: sql<boolean>`${jobs.lastError} is not null`.as('has_error'),
       lockedUntil: jobs.lockedUntil,
       createdAt: jobs.createdAt,
       updatedAt: jobs.updatedAt,
@@ -74,7 +75,7 @@ export async function recentSocialDeliveries(): Promise<SocialDeliveries> {
       channel: recent.channel,
       action: recent.action,
       status: recent.status,
-      attempts: recent.attempts,
+      hasError: recent.hasError,
       createdAt: recent.createdAt,
       updatedAt: recent.updatedAt,
       nextAttemptAt: recent.nextAttemptAt,

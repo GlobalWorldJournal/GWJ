@@ -129,6 +129,9 @@ describe('Dashboard social accounts', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(toggle);
     const list = within(await screen.findByRole('region', { name: 'Recent social deliveries' }));
+    await list.findByText('No recent deliveries match this selection.');
+    expect(list.getByLabelText('Delivery period')).toHaveValue('recent');
+    fireEvent.click(list.getByRole('button', { name: 'Show 5 older deliveries' }));
     await list.findByText('Needs review');
     expect(fetch).toHaveBeenCalledExactlyOnceWith(
       expect.stringMatching(/\/api\/admin\/social\/deliveries$/),

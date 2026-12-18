@@ -17,7 +17,7 @@ In **Preview social card**, check **Story** for the vertical crop and **Carousel
 
 ## Confirm deliveries
 
-In the dashboard, open **Social deliveries**. The private report shows the latest job per article and channel from recent activity, up to 60 entries. Filter by format and edition, then use **Refresh deliveries** to request a new snapshot. Times are UTC. A pending Story shows the earliest time the worker can try it. A retry has its own deadline.
+In the dashboard, open **Social deliveries**. The private report shows the latest job per article and channel from recent activity, up to 60 entries. It starts with the last 24 hours. Use **Include older deliveries** to review earlier entries. Filter by format and edition, then use **Refresh deliveries** to request a new snapshot. Times are UTC. A pending Story shows the earliest time the worker can try it. A retry has its own deadline.
 
 **Confirmed** means GWJ has a matching publication receipt. It cannot tell whether someone later deleted the post on the platform. For **Needs review**, check the destination before taking any action. A lost confirmation can follow a successful post. **Skipped** means the worker finished without a recorded publication. The report never sends or retries a post.
 
@@ -84,3 +84,17 @@ Publication creates a job in the existing outbox. The worker renders and stores 
 The worker records the container, waits for `FINISHED` and marks the attempt before sending the final publish request. Pending progress is private. Failed jobs retry with backoff up to eight attempts.
 
 If confirmation is lost, check the destination and the corresponding `channel_jobs` and `article_channel_posts` records. Instagram stops for manual reconciliation. Threads only requests the existing ID again when the original container reports `PUBLISHED`, following [Meta's recovery guidance](https://developers.facebook.com/documentation/threads/troubleshooting). Verify the account, language, article and actual media ID before resolving any failed delivery. Never clear a pending reference or republish blindly. Verify withdrawals on the platform. A failed or ambiguous removal needs editorial follow-up.
+
+### Threads timing and incident review
+
+After a successful media upload, the worker stores the container and releases the job until at least 30 seconds have elapsed from the creation response. The dashboard shows this as pending. The next worker checks the account and article again. It publishes only once the container is ready. See [Meta’s publishing guide](https://developers.facebook.com/documentation/threads/posts/).
+
+A request rejected at the final publish step can leave a submitted checkpoint. **Do not resume after an ambiguous timeout, an unknown outcome, an authentication problem or a moderation decision.** Check the provider response, the correct public profile and the original job. A confirmed rejection at the publish step, a verified operator and an article still approved for distribution are required for manual recovery.
+
+The backend image includes an operator command for one pending delivery. Run it on the deployed GWJ backend, following the existing one-shot procedure. Substitute the exact edition, article and job under review.
+
+```sh
+bun run src/channels/reviewThreadsCli.ts inspect <en-or-es> <article-id> <job-id> --target-database=gwj
+```
+
+Inspection is read-only. It verifies the destination, checks the original container twice and checks the account timeline. Stop unless the result is `eligible`. If `updated` is true, review the latest saved headline, article and photograph. Only after verifying the original HTTP 400 rejection, absence of any later post and approval to deliver the current revision, run the same command with `resume-rejected-400` instead of `inspect`. This repeats the checks and releases the same job without resetting its attempt counter. It cannot enqueue other articles or channels. A result of `resumed` requires a subsequent publication receipt. Check **Social deliveries** and the actual profile.
