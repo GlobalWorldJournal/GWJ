@@ -14,7 +14,7 @@ import {
 } from '../services/articleCardService';
 import type { UploadService } from '../services/uploadService';
 import type { PublishChannel } from './types';
-import { checkPrimaryProfile, THREADS_GRAPH } from './metaIdentity';
+import { checkEditionProfile, THREADS_GRAPH } from './metaIdentity';
 
 const GRAPH = THREADS_GRAPH;
 const POST_LIMIT = 500;
@@ -157,10 +157,10 @@ function threadsChannel(
     servesLanguage: (edition) => edition === language,
     isEnabled: () => Boolean(account),
     checkConnection:
-      language === 'en'
+      language === 'en' || language === 'es'
         ? () =>
-            env.THREADS_ENABLED === true
-              ? checkPrimaryProfile('threads', account)
+            (language === 'en' ? env.THREADS_ENABLED : env.THREADS_ENABLED_ES) === true
+              ? checkEditionProfile('threads', account, language)
               : Promise.resolve('disabled')
         : undefined,
     // Threads offers no edit of an existing image post. Never repost on an article edit.

@@ -54,16 +54,16 @@ describe('Footer groups', () => {
 
 describe('Footer social links', () => {
   it.each([
-    ['en', 'on'],
-    ['es', 'en'],
-    ['fr', 'sur'],
+    ['en', 'on', 'globalworldjournal'],
+    ['es', 'en', 'gwj_es'],
+    ['fr', 'sur', 'globalworldjournal'],
   ] as const)(
     'keeps both official profiles outside collapsed groups in %s',
-    (lang, preposition) => {
+    (lang, preposition, username) => {
       renderFooter(lang);
       const profiles = {
-        Instagram: 'https://www.instagram.com/globalworldjournal/',
-        Threads: 'https://www.threads.com/@globalworldjournal',
+        Instagram: `https://www.instagram.com/${username}/`,
+        Threads: `https://www.threads.com/@${username}`,
       };
       for (const [platform, url] of Object.entries(profiles)) {
         const name = `The Global World Journal ${preposition} ${platform}`;

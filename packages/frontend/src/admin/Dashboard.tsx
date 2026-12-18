@@ -5,7 +5,9 @@ import {
   ArticleStatusSchema,
   CATEGORIES,
   CategorySchema,
+  LANGUAGE_NAMES,
   LanguageSchema,
+  metaProfilesFor,
   SUPPORTED_LANGUAGES,
   type Article,
 } from '@gwj/shared-types';
@@ -24,11 +26,16 @@ import { StatusMessage } from '../components/StatusMessage';
 
 const PAGE_SIZE = 25;
 
+const SOCIAL_EDITIONS = (['en', 'es'] as const).map((language) => ({
+  language,
+  label: `${LANGUAGE_NAMES[language]} · @${metaProfilesFor(language).username}`,
+}));
+
 const ACCOUNT_STATUS: Record<SocialAccountState, string> = {
-  missing_credentials: 'Missing credentials',
+  missing_credentials: 'Missing credentials. Connect this profile.',
   disabled: 'Publishing disabled',
-  wrong_account: 'Different account connected',
-  unverified: 'Could not verify identity',
+  wrong_account: 'Different account connected. Reconnect the listed profile.',
+  unverified: 'Could not verify identity. Check access and retry.',
   verified: 'Account identity verified',
 };
 
@@ -40,8 +47,9 @@ function SocialStatus({ token }: { token: string }) {
     gcTime: 0,
     retry: false,
   });
+  const result = check.data;
   return (
-    <section aria-label="English edition social accounts" className="mb-5 text-sm text-ink-soft">
+    <section aria-label="Social accounts by edition" className="mb-5 text-sm text-ink-soft">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <button
           type="button"
@@ -51,29 +59,50 @@ function SocialStatus({ token }: { token: string }) {
         >
           Check Instagram and Threads
         </button>
-        <span>English edition · @globalworldjournal</span>
+        {check.isFetched ? (
+          <span className="text-xs">
+            This checks identity only. It sends no posts and does not test publishing permissions.
+          </span>
+        ) : (
+          SOCIAL_EDITIONS.map(({ language, label }) => <span key={language}>{label}</span>)
+        )}
       </div>
       <div role="status" aria-atomic="true">
         {check.isFetching ? (
           'Checking account identities…'
         ) : check.isError ? (
           <p className="text-accent">Account check failed. Please try again.</p>
-        ) : check.data ? (
-          <div className="flex flex-wrap gap-x-5 gap-y-1">
-            <p>
-              <strong>Instagram</strong> · {ACCOUNT_STATUS[check.data.instagram]}
-            </p>
-            <p>
-              <strong>Threads</strong> · {ACCOUNT_STATUS[check.data.threads]}
-            </p>
+        ) : result ? (
+          <div className="divide-y divide-rule">
+            {SOCIAL_EDITIONS.map(({ language, label }) => {
+              const accounts = language === 'en' ? result : result.es;
+              return (
+                <section
+                  key={language}
+                  aria-label={label}
+                  className="grid gap-x-4 gap-y-1 py-2 sm:grid-cols-2 lg:grid-cols-[14rem_1fr_1fr]"
+                >
+                  <h2 className="font-semibold text-ink sm:col-span-2 lg:col-span-1">{label}</h2>
+                  {accounts ? (
+                    <>
+                      <p>
+                        <strong>Instagram</strong> · {ACCOUNT_STATUS[accounts.instagram]}
+                      </p>
+                      <p>
+                        <strong>Threads</strong> · {ACCOUNT_STATUS[accounts.threads]}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="sm:col-span-2">
+                      Spanish account checks are unavailable on this server.
+                    </p>
+                  )}
+                </section>
+              );
+            })}
           </div>
         ) : null}
       </div>
-      {check.isFetched ? (
-        <p className="mt-1 text-xs">
-          This checks identity only. It sends no posts and does not test publishing permissions.
-        </p>
-      ) : null}
     </section>
   );
 }

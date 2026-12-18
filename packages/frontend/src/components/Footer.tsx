@@ -3,11 +3,10 @@ import {
   CATEGORIES,
   categorySlug,
   GOOGLE_PREFERRED_SOURCE_URL,
-  INSTAGRAM_PROFILE_URL,
   type Language,
   MENTION_PROFILE_URL,
+  metaProfilesFor,
   telegramChannelFor,
-  THREADS_PROFILE_URL,
 } from '@gwj/shared-types';
 import { useLang } from '../lib/i18n';
 import { LocaleLink } from '../lib/locale';
@@ -77,10 +76,11 @@ const COLUMNS: FooterColumn[] = [
  * `labelKey` names each for screen readers.
  */
 function socialLinks(lang: Language) {
+  const profiles = metaProfilesFor(lang);
   return [
     { href: telegramChannelFor(lang).url, labelKey: 'onTelegram', Icon: TelegramIcon },
-    { href: INSTAGRAM_PROFILE_URL, labelKey: 'onInstagram', Icon: InstagramIcon },
-    { href: THREADS_PROFILE_URL, labelKey: 'onThreads', Icon: ThreadsIcon },
+    { href: profiles.instagram, labelKey: 'onInstagram', Icon: InstagramIcon },
+    { href: profiles.threads, labelKey: 'onThreads', Icon: ThreadsIcon },
     { href: MENTION_PROFILE_URL, labelKey: 'onMention', Icon: MentionIcon },
     { href: GOOGLE_PREFERRED_SOURCE_URL, labelKey: 'preferredSource', Icon: GoogleIcon },
   ] as const;

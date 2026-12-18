@@ -1,9 +1,10 @@
+import { metaProfilesFor } from '@gwj/shared-types';
 import { z } from 'zod';
 import type { PublishChannel } from './types';
 
 export const INSTAGRAM_GRAPH = 'https://graph.facebook.com/v26.0';
 export const THREADS_GRAPH = 'https://graph.threads.com/v1.0';
-const ACCOUNT_NAME = 'globalworldjournal';
+type MetaEdition = 'en' | 'es';
 const READ_TIMEOUT_MS = 8_000;
 const profile = z.object({ id: z.string().regex(/^[1-9]\d*$/), username: z.string().min(1) });
 const linkedPage = z.object({ instagram_business_account: profile });
@@ -21,9 +22,10 @@ export type ConnectionState =
  * status code: a failed authorization must never expose a token or an unrelated
  * profile to the dashboard or the delivery logs.
  */
-export async function checkPrimaryProfile(
+export async function checkEditionProfile(
   platform: 'instagram' | 'threads',
   account: { accountId: string; token: string } | undefined,
+  edition: MetaEdition,
 ): Promise<ConnectionState> {
   if (!account) return 'missing_credentials';
   const uri =
@@ -44,7 +46,8 @@ export async function checkPrimaryProfile(
       platform === 'instagram'
         ? linkedPage.parse(data).instagram_business_account
         : profile.parse(data);
-    return actual.id === account.accountId && actual.username.toLowerCase() === ACCOUNT_NAME
+    return actual.id === account.accountId &&
+      actual.username.toLowerCase() === metaProfilesFor(edition).username
       ? 'verified'
       : 'wrong_account';
   } catch {
@@ -52,9 +55,17 @@ export async function checkPrimaryProfile(
   }
 }
 
-export async function primaryProfileStatus(channels: readonly PublishChannel[]) {
+export async function metaProfileStatus(channels: readonly PublishChannel[]) {
   const check = (name: string) =>
     channels.find((c) => c.name === name)?.checkConnection?.() ?? 'disabled';
-  const [instagram, threads] = await Promise.all([check('instagram:en'), check('threads:en')]);
-  return { instagram, threads };
+  const edition = async (language: MetaEdition) => {
+    const [instagram, threads] = await Promise.all([
+      check(`instagram:${language}`),
+      check(`threads:${language}`),
+    ]);
+    return { instagram, threads };
+  };
+  // Keep top-level English results for clients from the previous release.
+  const [en, es] = await Promise.all([edition('en'), edition('es')]);
+  return { ...en, es };
 }

@@ -152,7 +152,7 @@ export function usePageMeta(meta: PageMeta | null, article?: PublicArticle): voi
     const blocks = article
       ? [newsArticleJsonLd(article, url, site), breadcrumbJsonLd(article, url, site)]
       : [websiteJsonLd(site)];
-    if (path === '/' && !missing && !pending) blocks.push(organizationJsonLd(site));
+    if (path === '/' && !missing && !pending) blocks.push(organizationJsonLd(site, lang));
     syncGroup(
       'script[data-gwj-jsonld]',
       blocks.map((block) => {

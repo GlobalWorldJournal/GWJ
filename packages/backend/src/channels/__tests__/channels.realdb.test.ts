@@ -922,6 +922,31 @@ describe('Threads delivery through the outbox', () => {
       );
   }
 
+  it('rejects an English Threads profile for a Spanish story before preparing a card', async () => {
+    const { channels, render, storeImage } = fixture(
+      {
+        THREADS_ENABLED_ES: 'true',
+        THREADS_USER_ID_ES: '456',
+        THREADS_ACCESS_TOKEN_ES: 'es-grant',
+      },
+      true,
+    );
+    unregister = registerChannels(channels);
+    const fetchSpy = graphMock().mockResolvedValueOnce(
+      Response.json({ id: '456', username: 'globalworldjournal' }),
+    );
+    const story = await publishArticle({ heroImage, featured: 1, language: 'es' });
+    await drain(channels);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0]?.[1]?.method).toBe('GET');
+    expect((await jobsFor(story.id))[0]?.lastError).toBe(
+      'Social account check failed: wrong_account',
+    );
+    expect(render).not.toHaveBeenCalled();
+    expect(storeImage).not.toHaveBeenCalled();
+    expect(await channelPostsFor(story.id)).toEqual([]);
+  });
+
   it('checks the granted Threads identity before uploading an English article', async () => {
     const { channels, render, storeImage } = fixture(enabled, true);
     unregister = registerChannels(channels);

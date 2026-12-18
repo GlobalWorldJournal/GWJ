@@ -1,13 +1,12 @@
 import {
   authorSlug,
   categorySlug,
-  INSTAGRAM_PROFILE_URL,
   LANGUAGE_LOCALES,
   localePrefix,
   MENTION_PROFILE_URL,
+  metaProfilesFor,
   TELEGRAM_CHANNEL_URL,
   TELEGRAM_CHANNEL_URL_ES,
-  THREADS_PROFILE_URL,
   type Language,
   type PublicArticle,
 } from '@gwj/shared-types';
@@ -148,7 +147,8 @@ function publisherLogo(siteUrl: string): JsonLd {
   return { '@type': 'ImageObject', url: `${siteUrl}/brand/avatar.png`, width: 1080, height: 1080 };
 }
 
-export function organizationJsonLd(siteUrl: string): JsonLd {
+export function organizationJsonLd(siteUrl: string, lang: Language): JsonLd {
+  const profiles = metaProfilesFor(lang);
   return {
     '@context': 'https://schema.org',
     '@type': 'NewsMediaOrganization',
@@ -159,8 +159,8 @@ export function organizationJsonLd(siteUrl: string): JsonLd {
       TELEGRAM_CHANNEL_URL,
       TELEGRAM_CHANNEL_URL_ES,
       MENTION_PROFILE_URL,
-      INSTAGRAM_PROFILE_URL,
-      THREADS_PROFILE_URL,
+      profiles.instagram,
+      profiles.threads,
     ],
     alternateName: 'GWJ',
   };
