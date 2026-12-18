@@ -37,11 +37,24 @@ function Delivery({ row, asOf }: { row: SocialDelivery; asOf: number }) {
   const time = confirmed || retry || scheduled || createdAt;
   const pastDay =
     confirmed && channel === 'instagram-story' && asOf - Date.parse(confirmed) >= DAY_MS;
+  const profile = metaProfilesFor(language);
+  const showStories = confirmed && channel === 'instagram-story' && !pastDay;
   return (
     <li className="grid grid-cols-2 items-center gap-x-3 gap-y-1 py-2 sm:grid-cols-[10rem_minmax(0,1fr)_13rem]">
       <div className="text-xs">
         <p className="font-semibold text-ink">{FORMATS[channel]}</p>
-        <p>@{metaProfilesFor(language).username}</p>
+        {showStories ? (
+          <a
+            href={new URL(`/stories/${profile.username}/`, profile.instagram).href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-block py-1 underline underline-offset-4 hover:text-accent"
+          >
+            View @{profile.username} Stories
+          </a>
+        ) : (
+          <p>@{profile.username}</p>
+        )}
       </div>
       <div className="col-span-2 row-start-2 text-pretty font-body text-sm break-words sm:col-span-1 sm:col-start-2 sm:row-start-1">
         {path && title ? (

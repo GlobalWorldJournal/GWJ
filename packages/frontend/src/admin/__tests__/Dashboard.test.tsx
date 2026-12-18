@@ -144,6 +144,7 @@ describe('Dashboard social accounts', () => {
     expect(list.getByText(/Retry due/)).toHaveTextContent('18 Dec 2024, 14:15');
     expect(list.getByText(/^Due/)).toHaveTextContent('18 Dec 2024, 14:15');
     expect(list.getByText('Confirmed · Over 24h ago')).toBeInTheDocument();
+    expect(list.queryByRole('link', { name: /View @.+ Stories/ })).toBeNull();
     expect(list.queryByText(/\blive\b/i)).toBeNull();
     fireEvent.change(list.getByLabelText('Delivery format'), {
       target: { value: 'instagram-story' },
@@ -163,6 +164,49 @@ describe('Dashboard social accounts', () => {
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('region', { name: 'Recent social deliveries' })).toBeNull();
+  });
+
+  it('links recent confirmed Stories to their own edition only', async () => {
+    const recent = new Date(Date.now() - 60_000).toISOString();
+    const story = {
+      channel: 'instagram-story',
+      language: 'es',
+      title: 'Gran estreno',
+      path: '/es/article/gran-estreno',
+      status: 'confirmed',
+      createdAt: recent,
+      confirmedAt: recent,
+      nextAttemptAt: null,
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(
+        Response.json({
+          data: [
+            story,
+            { ...story, language: 'en', title: 'Opening night', path: '/article/opening-night' },
+            { ...story, channel: 'instagram' },
+            {
+              ...story,
+              status: 'pending',
+              confirmedAt: null,
+              nextAttemptAt: recent,
+              title: 'Próximo',
+              path: '/es/article/proximo',
+            },
+          ],
+        }),
+      ),
+    );
+    renderAt('/admin');
+    await screen.findByText('A Story');
+    fireEvent.click(screen.getByRole('button', { name: 'Social deliveries' }));
+    const list = within(await screen.findByRole('region', { name: 'Recent social deliveries' }));
+    const links = await list.findAllByRole('link', { name: /View @.+ Stories/ });
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      'https://www.instagram.com/stories/gwj_es/',
+      'https://www.instagram.com/stories/globalworldjournal/',
+    ]);
   });
 
   it('shows a generic error on invalid delivery data or a server failure', async () => {
