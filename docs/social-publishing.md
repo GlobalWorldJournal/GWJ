@@ -16,7 +16,7 @@ The compositor crops a journal-hosted hero photo to 1080 × 1350. The GWJ mark, 
 | X, 1500 × 500 | [Atlas](brand/covers/GWJ-X-Atlas.png) | [Paper](brand/covers/GWJ-X-Paper.png) | [Classic](brand/covers/GWJ-X-Classic.png) |
 | Facebook, 1640 × 720 | [Atlas](brand/covers/GWJ-Facebook-Atlas.png) | [Paper](brand/covers/GWJ-Facebook-Paper.png) | [Classic](brand/covers/GWJ-Facebook-Classic.png) |
 
-The maps use [Natural Earth](https://www.naturalearthdata.com/) public-domain land outlines. Upload the platform-specific image with the masthead centered and check the profile photo overlap on a phone. These files do not change profiles.
+Use the [profile monogram](https://globalworldjournal.com/brand/avatar.png) for both editions. The production build serves the [Facebook cover](https://globalworldjournal.com/brand/facebook-cover.png) and [X banner](https://globalworldjournal.com/brand/x-cover.png) directly from the Atlas artwork above. The maps use [Natural Earth](https://www.naturalearthdata.com/) public-domain land outlines. Upload the platform-specific image with the masthead centered and check the profile photo overlap on a phone. These files do not change profiles.
 
 ## Link in bio
 

@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { defineConfig, type Plugin, type UserConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -46,8 +47,27 @@ function preloadAssets(patterns: readonly RegExp[]): Plugin {
   };
 }
 
+// Publish the approved artwork from the media kit without duplicating PNGs in
+// the repository or downloading them with the reader's first page.
+function publishSocialCovers(): Plugin {
+  return {
+    name: 'gwj-social-covers',
+    apply: 'build',
+    async buildStart() {
+      for (const platform of ['Facebook', 'X']) {
+        const file = new URL(`../../docs/brand/covers/GWJ-${platform}-Atlas.png`, import.meta.url);
+        this.emitFile({
+          type: 'asset',
+          fileName: `brand/${platform.toLowerCase()}-cover.png`,
+          source: await readFile(file),
+        });
+      }
+    },
+  };
+}
+
 const config: UserConfig & { test: InlineConfig } = {
-  plugins: [react(), tailwindcss(), preloadAssets(FIRST_PAINT_FONTS)],
+  plugins: [react(), tailwindcss(), preloadAssets(FIRST_PAINT_FONTS), publishSocialCovers()],
   build: {
     rolldownOptions: {
       output: {
