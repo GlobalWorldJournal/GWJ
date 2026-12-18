@@ -8,6 +8,9 @@ export const REQUEST_ID_HEADER = 'x-request-id';
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;
 /** Polled by the ALB and the deploy check: logging each would drown real traffic. */
 const QUIET_PATHS = new Set(['/healthz', '/readyz']);
+// Engagement counters must not create a second, per-IP reading history in
+// application logs. The collector reports operational errors without payloads.
+const ENGAGEMENT_PATH = /^\/api\/articles\/[^/]+\/engagement\/?$/i;
 const NANOSECONDS_PER_MILLISECOND = 1_000_000n;
 
 /** The request id assigned by {@link requestLog}, for other middleware to log. */
@@ -30,6 +33,10 @@ export function requestLog() {
     const started = process.hrtime.bigint();
     // Captured now: by `finish` a mounted router has rewritten req.url/req.path.
     const path = req.path;
+    if (ENGAGEMENT_PATH.test(path)) {
+      next();
+      return;
+    }
 
     res.on('finish', () => {
       if (QUIET_PATHS.has(path) && res.statusCode < 500) return;

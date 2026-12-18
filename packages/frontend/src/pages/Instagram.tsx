@@ -66,6 +66,7 @@ export function Instagram() {
             <li key={slug} className="min-w-0">
               <LocaleLink
                 to={`/article/${slug}`}
+                state={{ fromInstagram: true }}
                 aria-labelledby={`story-${slug}`}
                 className="group flex flex-col items-start gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
               >

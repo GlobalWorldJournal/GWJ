@@ -108,6 +108,24 @@ describe('ArticlePage', () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    ['en', 'globalworldjournal'],
+    ['es', 'gwj_es'],
+  ] as const)('links articles in %s to their own social profiles', async (language, username) => {
+    const main = makeArticle({ language });
+    getArticle.mockResolvedValue(main);
+    getArticles.mockResolvedValue(paginate([main]));
+    renderPage(language);
+    expect(await screen.findByRole('link', { name: /Journal .*Instagram/ })).toHaveAttribute(
+      'href',
+      `https://www.instagram.com/${username}/`,
+    );
+    expect(screen.getByRole('link', { name: /Journal .*Threads/ })).toHaveAttribute(
+      'href',
+      `https://www.threads.com/@${username}`,
+    );
+  });
+
   it('Most Popular leads with the most read stories, and the view is reported once', async () => {
     // Its own id: a story is reported once per visit, across every test in this file.
     const main = makeArticle({ id: 'popular-main' });

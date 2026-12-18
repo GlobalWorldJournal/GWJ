@@ -11,17 +11,19 @@ import '@fontsource/pt-serif/400.css';
 import '@fontsource/pt-serif/700.css';
 import '@fontsource/pt-serif/400-italic.css';
 import '@fontsource/pt-serif/700-italic.css';
-import { App } from './App';
+import { App, prepareReaderPage } from './App';
 import { queryClient } from './lib/queryClient';
-import { readServerArticle } from './lib/serverData';
+import { readServerArticle, readServerList } from './lib/serverData';
 import { installStaleReleaseRecovery } from './lib/staleRelease';
 import './index.css';
 
-// An article page arrives with the article already in it (see serverData): seed
-// the query the article page uses, so it renders immediately with no refetch.
+// Seed the same query the reader uses on first render to avoid a second fetch.
 const serverArticle = readServerArticle(document);
+const list = serverArticle ? null : readServerList(document);
 if (serverArticle) {
   queryClient.setQueryData(['article', serverArticle.slug], serverArticle);
+} else if (list) {
+  queryClient.setQueryData(list.key, list.data);
 }
 
 // A tab left open across a deploy reloads onto the new release instead of
@@ -33,8 +35,13 @@ if (!container) {
   throw new Error('Root element #root not found');
 }
 
-createRoot(container).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+const mount = () =>
+  createRoot(container).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
+const kind = serverArticle ? 'article' : list?.key[1];
+// On a chunk error the reader still has the complete article and normal links.
+if (kind && kind !== 'home') void prepareReaderPage(kind).then(mount, () => undefined);
+else mount();

@@ -73,7 +73,7 @@ function alternateLinks(
 ) {
   const urls = new Map<string, string>();
   const url = editionUrl(site, lang, path);
-  if (selfOnly || article) {
+  if (selfOnly || article || path.startsWith('/tag/')) {
     urls.set(lang, url);
     for (const other of article?.translations ?? []) {
       if (other.status === 'published') {

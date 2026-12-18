@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
 import request from 'supertest';
+import sharp from 'sharp';
 import type { Express } from 'express';
 import { CATEGORIES } from '@gwj/shared-types';
 import { loadEnv, resetEnvCache, type Env } from '../env';
@@ -234,6 +235,25 @@ describe('GWJ API', () => {
       .expect(200);
     expect(Buffer.isBuffer(response.body)).toBe(true);
     expect(response.body.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
+    const social = `/api/admin/articles/${id}/social`;
+    await request(app).get(`${social}/story.jpg`).expect(401);
+    await request(app)
+      .get(`${social}/story.jpg?revision=stale`)
+      .set('authorization', authorization)
+      .expect(409);
+    await request(app).get(`${social}/slide-4.jpg`).set('authorization', authorization).expect(404);
+    for (const format of ['story', 'slide-1', 'slide-2', 'slide-3']) {
+      const preview = await request(app)
+        .get(`${social}/${format}.jpg`)
+        .set('authorization', authorization)
+        .expect('Cache-Control', 'no-store')
+        .expect('Content-Type', 'image/jpeg')
+        .expect(200);
+      expect(await sharp(preview.body).metadata()).toMatchObject({
+        width: 1080,
+        height: format === 'story' ? 1920 : 1350,
+      });
+    }
     await request(app).get(`/api/articles/${slug}`).expect(404);
     await request(app)
       .patch(`/api/admin/articles/${id}`)

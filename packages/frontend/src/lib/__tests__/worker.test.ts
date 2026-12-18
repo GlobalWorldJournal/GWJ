@@ -2,7 +2,7 @@
 // The worker is server-side code (no DOM). Run it under Node's global fetch/
 // Request/Response so cross-realm AbortSignal checks behave like the real
 // Cloudflare runtime (jsdom's Request rejects a foreign signal).
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   authorSlug,
   localePrefix,
@@ -56,9 +56,106 @@ function apiPage(data: unknown[]) {
   return { data, pagination: { page: 1, limit: 50, total: data.length, totalPages: 1 } };
 }
 
+// Home and section requests now fetch their initial list. Tests which inspect
+// only the head should exercise the shell fallback without external traffic.
+beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+});
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe('visible reader lists', () => {
+  it('renders the editorial lead and only published, in-edition links on first paint', async () => {
+    const page = apiPage([
+      apiArticle({ slug: 'second', title: 'Secondary story' }),
+      apiArticle({ slug: 'lead', id: 'b'.repeat(24), title: 'News </script> & more', featured: 2 }),
+      apiArticle({ slug: 'wrong-edition', language: 'es' }),
+      apiArticle({ slug: 'private-draft', status: 'draft' }),
+      apiArticle({ slug: 'broken-slug?query' }),
+    ]);
+    const api = vi.fn().mockResolvedValue(Response.json(page));
+    vi.stubGlobal('fetch', api);
+    const html = await (await get('/')).text();
+    expect(api.mock.calls[0]?.[0]).toBe(
+      `${API}/api/articles?sort=latest&limit=50&page=1&language=en`,
+    );
+    expect(html).toContain('<main id="main"');
+    expect(html).toContain('href="/article/lead">News &lt;/script&gt; &amp; more</a>');
+    expect(html).toContain('href="/article/second"');
+    expect(html.indexOf('href="/article/lead"')).toBeLessThan(
+      html.indexOf('href="/article/second"'),
+    );
+    expect(html).toContain('<time datetime="2026-06-23T00:00:00.000Z">');
+    expect(html).toContain('id="gwj-list"');
+    expect(html).not.toMatch(/wrong-edition|private-draft|broken-slug/);
+  });
+
+  it('scopes the first section page and its links to the edition and section', async () => {
+    const page = apiPage([
+      apiArticle({ slug: 'internacional', language: 'es' }),
+      apiArticle({ slug: 'otra-seccion', language: 'es', category: 'Opinion' }),
+      apiArticle({ slug: 'other-edition' }),
+    ]);
+    const api = vi.fn().mockResolvedValue(Response.json(page));
+    vi.stubGlobal('fetch', api);
+    const html = await (await get('/es/world')).text();
+    expect(api.mock.calls[0]?.[0]).toContain('limit=20&page=1&language=es&category=World');
+    expect(html).toContain('href="/es/article/internacional"');
+    expect(html).not.toMatch(/otra-seccion|other-edition/);
+  });
+
+  it('validates exact tag labels without inventing translations', async () => {
+    const story = apiArticle({ slug: 'cumbre', language: 'es', tags: ['UE/OTAN'] });
+    const api = vi.fn().mockResolvedValue(Response.json(apiPage([story])));
+    vi.stubGlobal('fetch', api);
+    const res = await get('/es/tag/UE%2FOTAN');
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(api.mock.calls[0]?.[0]).toContain('language=es&tag=UE%2FOTAN');
+    expect(html).toContain('href="/es/article/cumbre"');
+    expect(html).toContain(`hreflang="es" href="${SITE}/es/tag/UE%2FOTAN"`);
+    expect(html).not.toMatch(/hreflang="(fr|en)"/);
+  });
+
+  it('distinguishes missing tags from an outage', async () => {
+    const api = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(apiPage([])))
+      .mockRejectedValue(new Error('offline'));
+    vi.stubGlobal('fetch', api);
+    for (const path of ['/es/tag/%20', '/es/tag/inexistente']) {
+      const missing = await get(path);
+      expect(missing.status).toBe(404);
+      expect(await missing.text()).toContain('name="robots" content="noindex"');
+    }
+    expect(api).toHaveBeenCalledTimes(1);
+    const offline = await get('/es/tag/valido');
+    expect(offline.status).toBe(503);
+    expect(offline.headers.get('retry-after')).toBeTruthy();
+    expect(offline.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('still serves the localized shell when the list API hangs', async () => {
+    vi.useFakeTimers();
+    try {
+      const api = vi.fn().mockReturnValue(new Promise(() => undefined));
+      vi.stubGlobal('fetch', api);
+      const request = get('/fr/world');
+      await vi.advanceTimersByTimeAsync(1300);
+      const res = await request;
+      expect(api.mock.calls[0]?.[1]?.signal.aborted).toBe(true);
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      expect(html).toContain('<html lang="fr">');
+      expect(html).toContain('<div id="root"></div>');
+      expect(html).not.toContain('id="gwj-list"');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('worker brand and editorial images', () => {
@@ -338,8 +435,14 @@ describe('worker locale parsing', () => {
     // No cross-language article alternates are fabricated.
     expect(html).not.toContain(`hreflang="fr"`);
     expect(html).not.toContain(`hreflang="en" href="${SITE}/article/hola-mundo"`);
-    // The article text is server-rendered into #root for crawlers.
-    expect(html).toContain('<div id="root"><article class="sr-only">');
+    // The article is visible and readable even before JavaScript starts.
+    expect(html).toContain('<div id="root"><header');
+    expect(html).toContain('<article class="min-w-0">');
+    expect(html).not.toContain('<article class="sr-only">');
+    expect(html).toContain('>Hola Mundo</h1>');
+    expect(html).toContain('<p>Texto.</p>');
+    expect(html).toContain('<time datetime="2026-06-23T00:00:00.000Z">');
+    expect(html).toContain('href="/es/world">Mundo</a>');
     // The app receives the article with the page instead of fetching it again.
     expect(html).toContain('<script type="application/json" id="gwj-article">');
     expect(html).toContain('"slug":"hola-mundo"');
@@ -466,23 +569,36 @@ describe('worker locale parsing', () => {
 
   it('an article sitemap lists that page of articles under their own edition', async () => {
     const env = makeEnv();
-    const fetchSpy = vi
-      .fn()
-      .mockResolvedValue(
-        new Response(
-          JSON.stringify(
-            apiPage([
-              apiArticle({ slug: 'hola', title: 'Hola', language: 'es' }),
-              apiArticle({ id: 'b'.repeat(24), slug: 'hello', title: 'Hello' }),
-            ]),
-          ),
+    const fetchSpy = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify(
+          apiPage([
+            apiArticle({
+              slug: 'hola',
+              title: 'Hola',
+              language: 'es',
+              heroImage: {
+                url: 'https://cdn.example.test/articles/report.webp?foo=1&bar=2',
+                alt: 'Madrid',
+              },
+              seo: { ogImage: 'https://cdn.example.test/brand/share.jpg' },
+            }),
+            apiArticle({ id: 'b'.repeat(24), slug: 'hello', title: 'Hello' }),
+          ]),
         ),
-      );
+      ),
+    );
     vi.stubGlobal('fetch', fetchSpy);
 
     const xml = await (await get('/sitemap-articles-2.xml', env)).text();
     expect(xml).toContain(`<loc>${SITE}/es/article/hola</loc>`);
     expect(xml).toContain(`<loc>${SITE}/article/hello</loc>`);
+    expect(xml).toContain('xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"');
+    expect(xml).toContain(
+      '<image:image><image:loc>https://cdn.example.test/articles/report.webp?foo=1&amp;bar=2</image:loc></image:image>',
+    );
+    expect(xml.match(/<image:image>/g)).toHaveLength(1);
+    expect(xml).not.toContain('brand/share.jpg');
     expect(xml).not.toContain('<news:');
     expect(String(fetchSpy.mock.calls[0]?.[0])).toContain('page=2');
   });

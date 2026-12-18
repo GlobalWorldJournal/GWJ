@@ -142,6 +142,8 @@ describe('Editor', () => {
       'test-token',
       ARTICLE_ID,
       expect.anything(),
+      'feed',
+      '2026-06-23T10:00:00.000Z',
     );
     expect(updateArticle).not.toHaveBeenCalled();
     expect(publishArticle).not.toHaveBeenCalled();
@@ -151,6 +153,60 @@ describe('Editor', () => {
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:private-card');
     expect(download).not.toBeInTheDocument();
     expect(screen.getByText(/Save the article to preview/)).toBeInTheDocument();
+  });
+
+  it('previews the same saved Spanish revision in each format without publishing', async () => {
+    const jpeg = new Blob(['image'], { type: 'image/jpeg' });
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static override createObjectURL = () => 'blob:preview';
+        static override revokeObjectURL = vi.fn();
+      },
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    getAdminArticle.mockResolvedValueOnce(
+      article({
+        status: 'draft',
+        language: 'es',
+        publishedAt: null,
+        firstPublishedAt: null,
+        heroImage: {
+          url: 'https://cdn.example.test/articles/photo.jpg',
+          alt: 'Madrid',
+          width: 900,
+          height: 650,
+        },
+      }),
+    );
+    getArticleCard.mockResolvedValue(jpeg);
+    renderEditor();
+    expect(await screen.findByText(/Eligible for @gwj_es/)).toBeInTheDocument();
+    expect(screen.getByText(/For Discover, choose/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Preview social card' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Story' }));
+    expect(await screen.findByAltText('Instagram Story: Original headline')).toHaveAttribute(
+      'height',
+      '1920',
+    );
+    expect(screen.getByRole('link', { name: 'Download JPEG' })).toHaveAttribute(
+      'download',
+      'gwj-original-headline-story.jpg',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Carousel' }));
+    await screen.findByRole('link', { name: 'Download slide 3' });
+    for (const format of ['story', 'slide-1', 'slide-2', 'slide-3']) {
+      expect(getArticleCard).toHaveBeenCalledWith(
+        'test-token',
+        ARTICLE_ID,
+        expect.anything(),
+        format,
+        '2026-06-23T10:00:00.000Z',
+      );
+    }
+    expect(publishArticle).not.toHaveBeenCalled();
   });
 
   it('allows retry after a preview error and cancels an in-flight preview when hidden', async () => {

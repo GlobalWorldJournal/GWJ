@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { PublicArticle } from '@gwj/shared-types';
-import { articleDataScript, readServerArticle } from '../serverData';
+import {
+  articleDataScript,
+  listDataScript,
+  readServerArticle,
+  readServerList,
+} from '../serverData';
 
 const ARTICLE: PublicArticle = {
   id: 'a'.repeat(24),
@@ -42,5 +47,40 @@ describe('server-embedded article data', () => {
         documentWith('<script type="application/json" id="gwj-article">{not json</script>'),
       ),
     ).toBeNull();
+  });
+});
+
+describe('first-page reader data', () => {
+  const page = {
+    data: [{ ...ARTICLE, tags: ['EU/NATO'] }],
+    pagination: { page: 1, limit: 20, total: 37, totalPages: 2 },
+  };
+
+  it('preserves page two and the exact query keys for React Query without inserting HTML', () => {
+    const doc = documentWith(listDataScript({ kind: 'home', lang: 'en' }, page));
+    expect(doc.querySelectorAll('script')).toHaveLength(1);
+    expect(readServerList(doc)).toEqual({ key: ['articles', 'home', 'en'], data: page });
+    const tag = listDataScript({ kind: 'tag', lang: 'en', tag: 'EU/NATO' }, page);
+    expect(readServerList(documentWith(tag))).toEqual({
+      key: ['articles', 'tag', 'EU/NATO', 'en'],
+      data: { pages: [page], pageParams: [1] },
+    });
+    const world = listDataScript({ kind: 'category', lang: 'en', category: 'World' }, page);
+    expect(readServerList(documentWith(world))?.key).toEqual([
+      'articles',
+      'category',
+      'World',
+      'en',
+    ]);
+  });
+
+  it('ignores mismatched filters and an oversized page so the reader can refetch', () => {
+    expect(
+      readServerList(documentWith(listDataScript({ kind: 'home', lang: 'es' }, page))),
+    ).toBeNull();
+    const other = listDataScript({ kind: 'tag', lang: 'en', tag: 'Other' }, page);
+    expect(readServerList(documentWith(other))).toBeNull();
+    const oversized = { ...page, data: [{ ...ARTICLE, body: 'x'.repeat(512 * 1024) }] };
+    expect(listDataScript({ kind: 'home', lang: 'en' }, oversized)).toBe('');
   });
 });

@@ -6,13 +6,15 @@ import { useNewsletterAccepting } from '../lib/useNewsletterAccepting';
 
 interface NewsletterSignupProps {
   className?: string;
+  /** A successful request still needs the reader's email confirmation. */
+  onRequested?: () => void;
 }
 
 /**
  * The email newsletter sign-up: one field, double opt-in (the reader confirms from a
  * link we mail them). The `website` field is a honeypot, hidden from people.
  */
-export function NewsletterSignup({ className }: NewsletterSignupProps) {
+export function NewsletterSignup({ className, onRequested }: NewsletterSignupProps) {
   const { lang, t } = useLang();
   const inputId = useId();
   const [email, setEmail] = useState('');
@@ -20,6 +22,9 @@ export function NewsletterSignup({ className }: NewsletterSignupProps) {
   const accepting = useNewsletterAccepting();
   const signup = useMutation({
     mutationFn: () => subscribeToNewsletter(email, lang, website),
+    onSuccess: () => {
+      if (!website) onRequested?.();
+    },
   });
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {

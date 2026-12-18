@@ -1,6 +1,6 @@
 import { Navigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { categorySlug, type Category, type Language } from '@gwj/shared-types';
+import { categorySlug, metaProfilesFor, type Category, type Language } from '@gwj/shared-types';
 import { getArticle, getArticles, ApiRequestError } from '../lib/api';
 import { useLang } from '../lib/i18n';
 import { LocaleLink, localizePath } from '../lib/locale';
@@ -21,9 +21,11 @@ import { IMAGE_SIZES, responsiveImage } from '../lib/responsiveImage';
 import { StoryList } from '../components/StoryList';
 import { ArticleCard } from '../components/ArticleCard';
 import { NewsletterSignup } from '../components/NewsletterSignup';
+import { InstagramIcon, ThreadsIcon } from '../components/SocialIcons';
 import { PageWithRail } from '../components/PageWithRail';
 import { useEditionArticles } from '../components/SiteRail';
 import { useReportView } from '../lib/popular';
+import { useArticleEngagement } from '../lib/engagement';
 import { ArticleSkeleton } from '../components/Skeletons';
 import { StatusMessage } from '../components/StatusMessage';
 import { NotFound } from './NotFound';
@@ -65,6 +67,9 @@ export function ArticlePage() {
   const editionQuery = useEditionArticles(lang);
   const categoryQuery = useCategoryArticles(data?.category, lang);
   useReportView(data?.id);
+  const { bodyRef, onRequested } = useArticleEngagement(
+    story && story.slug === slug && story.language === lang ? story.id : undefined,
+  );
 
   if (isPending) {
     // Same root as the loaded page, so the rail keeps its place while the story loads.
@@ -104,6 +109,7 @@ export function ArticlePage() {
     .slice(0, AUTHOR_LIMIT);
 
   const categoryName = categoryLabel(article.category, lang);
+  const profiles = metaProfilesFor(article.language);
 
   // "More in {category}": a full-width band under both columns, like WSJ.
   const moreInCategory =
@@ -174,7 +180,9 @@ export function ArticlePage() {
 
         {/* The headline and lead image align with the grid. Limit only the reading measure. */}
         <div className="mx-auto mt-5 max-w-[680px]">
-          <ArticleBody markdown={article.body} />
+          <div ref={bodyRef}>
+            <ArticleBody markdown={article.body} />
+          </div>
 
           <CorrectionsNote corrections={article.corrections ?? []} />
           <TopicTags tags={article.tags} />
@@ -188,8 +196,35 @@ export function ArticlePage() {
             />
             <PreferredSourceLink />
           </div>
+          <div className="flex flex-wrap items-center gap-x-4 font-label text-xs text-ink-soft">
+            <span>{t('followGWJ')}</span>
+            <a
+              href={profiles.instagram}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={t('onInstagram')}
+              className="inline-flex min-h-10 items-center gap-1.5 font-semibold text-ink hover:text-accent"
+            >
+              <InstagramIcon className="size-4" />
+              Instagram
+            </a>
+            <a
+              href={profiles.threads}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={t('onThreads')}
+              className="inline-flex min-h-10 items-center gap-1.5 font-semibold text-ink hover:text-accent"
+            >
+              <ThreadsIcon className="size-4" />
+              Threads
+            </a>
+          </div>
 
-          <NewsletterSignup className="mt-6 border-t border-rule pt-5" />
+          <NewsletterSignup
+            key={article.id}
+            className="mt-2 border-t border-rule pt-5"
+            onRequested={onRequested}
+          />
 
           {byAuthor.length > 0 ? (
             <section className="mt-6 border-t border-rule pt-5">

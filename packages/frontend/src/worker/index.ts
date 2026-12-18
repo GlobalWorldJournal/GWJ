@@ -18,6 +18,7 @@ import {
   localePrefix,
   PaginatedPublicArticlesSchema,
   PublicArticleSchema,
+  SLUG_PATTERN,
   SUPPORTED_LANGUAGES,
   writersForEdition,
   type Category,
@@ -28,7 +29,14 @@ import {
 import { categoryLabel, translate } from '../lib/dictionary';
 import { indexEditions, profileWriter } from '../lib/authorProfiles';
 import { articlesForEdition } from '../lib/readerEdition';
-import { articleDataScript } from '../lib/serverData';
+import {
+  articleDataScript,
+  HOME_LIST_SIZE,
+  listDataScript,
+  PAGED_LIST_SIZE,
+  type ReaderList,
+} from '../lib/serverData';
+import { articleContentHtml, listContentHtml, renditionAttributes } from './readerHtml';
 import { API_CACHE_TTL_SECONDS, fetchJson, type ApiResult } from './edgeCache';
 import {
   articleExtraMeta,
@@ -58,7 +66,7 @@ import {
   type PageMeta,
   tagMeta,
 } from '../lib/pageMeta';
-import { escapeHtml, markdownToHtml } from './markdown';
+import { escapeHtml } from './markdown';
 import { subscribeWithGoogleTags } from './subscribeWithGoogle';
 import { IMAGE_SIZES, responsiveImage, type ResponsiveImageProps } from '../lib/responsiveImage';
 
@@ -208,13 +216,6 @@ interface MetaTagOptions extends SocialMetaOptions {
   robots?: string;
 }
 
-/** The preload and the crawler-visible hero must select the same rendition as React. */
-function renditionAttributes({ srcSet, sizes }: ResponsiveImageProps, prefix = ''): string {
-  return srcSet && sizes
-    ? ` ${prefix}srcset="${escapeHtml(srcSet)}" ${prefix}sizes="${escapeHtml(sizes)}"`
-    : '';
-}
-
 function buildMetaTags(options: MetaTagOptions): string {
   const { title, description, url, jsonLd, hreflang } = options;
   const tags = [`<title>${escapeHtml(title)}</title>`];
@@ -260,33 +261,6 @@ function injectHead(html: string, metaTags: string, lang: Language): string {
     return output.replace('</head>', () => `    ${metaTags}\n  </head>`);
   }
   return output;
-}
-
-/**
- * The full article text, server-rendered into #root for crawlers (Google News
- * reads it without running JavaScript). It is visually hidden: readers see the
- * app's styled page, which renders at once from the embedded article data, so
- * there is no unstyled flash and no layout jump when the app takes over.
- */
-function articleContentHtml(article: PublicArticle, hero?: ResponsiveImageProps): string {
-  const parts = ['<article class="sr-only">'];
-  if (article.kicker) parts.push(`<p>${escapeHtml(article.kicker)}</p>`);
-  parts.push(`<h1>${escapeHtml(article.title)}</h1>`);
-  if (article.deck) parts.push(`<p>${escapeHtml(article.deck)}</p>`);
-  parts.push(
-    `<p>${escapeHtml(translate(article.language, 'by'))} ${escapeHtml(article.author)}</p>`,
-  );
-  if (hero && article.heroImage) {
-    const { alt, caption } = article.heroImage;
-    parts.push(
-      `<figure><img src="${escapeHtml(hero.src)}"${renditionAttributes(hero)} alt="${escapeHtml(alt || article.title)}" />` +
-        (caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : '') +
-        '</figure>',
-    );
-  }
-  parts.push(markdownToHtml(article.body));
-  parts.push('</article>');
-  return parts.join('\n');
 }
 
 /**
@@ -336,8 +310,9 @@ async function readerError(
   config: Config,
   lang: Language,
   status: 404 | 503,
+  shellResponse?: Response,
 ): Promise<Response> {
-  const shell = await getShell(env, request);
+  const shell = shellResponse ?? (await getShell(env, request));
   const url = `${config.siteUrl}${new URL(request.url).pathname}`;
   const metaTags = buildMetaTags({
     ...(status === 404
@@ -357,22 +332,86 @@ function redirect(location: string): Response {
   return new Response(null, { status: 301, headers: { location } });
 }
 
+// Above-the-fold content must never hold the shell hostage to an API or cache
+// outage. Fetch the first page alongside the static assets, under a short deadline.
+const LIST_TIMEOUT_MS = 1200;
+
+async function fetchReaderList(config: Config, signal: AbortSignal, list: ReaderList) {
+  if (!config.apiBaseUrl || signal.aborted) return null;
+  const params = new URLSearchParams({
+    sort: 'latest',
+    limit: String(list.kind === 'home' ? HOME_LIST_SIZE : PAGED_LIST_SIZE),
+    page: '1',
+    language: list.lang,
+  });
+  if (list.kind === 'category') params.set('category', list.category);
+  if (list.kind === 'tag') params.set('tag', list.tag);
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal.addEventListener('abort', abort, { once: true });
+  const timer = setTimeout(abort, LIST_TIMEOUT_MS);
+  try {
+    const result = await Promise.race([
+      fetchJson(
+        `${config.apiBaseUrl}/api/articles?${params}`,
+        controller.signal,
+        PaginatedPublicArticlesSchema,
+      ),
+      new Promise<null>((resolve) =>
+        controller.signal.addEventListener('abort', () => resolve(null), { once: true }),
+      ),
+    ]);
+    if (result?.status !== 200 || result.data.pagination.page !== 1) return null;
+    const data = articlesForEdition(result.data.data, list.lang).filter(
+      (story) =>
+        SLUG_PATTERN.test(story.slug) &&
+        (list.kind !== 'category' || story.category === list.category) &&
+        (list.kind !== 'tag' || story.tags.includes(list.tag)),
+    );
+    // Only a successful, genuinely empty upstream result proves a missing tag.
+    if (!data.length && (result.data.pagination.total !== 0 || result.data.data.length))
+      return null;
+    return { data, pagination: result.data.pagination };
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', abort);
+  }
+}
+
 async function renderIndexPage(
   env: Env,
   request: Request,
   meta: Omit<MetaTagOptions, 'hreflang' | 'image' | 'type'>,
   config: Config,
   relPath: string,
+  list?: ReaderList,
 ): Promise<Response> {
-  const shell = await getShell(env, request);
-  const html = await shell.text();
+  const [shell, page] = await Promise.all([
+    getShell(env, request),
+    list ? fetchReaderList(config, request.signal, list) : null,
+  ]);
+  const tagged = list?.kind === 'tag';
+  if (tagged && page && !page.data.length)
+    return readerError(env, request, config, meta.lang, 404, shell);
   const metaTags = buildMetaTags({
     ...meta,
     image: UNINDEXED_STATIC_PATHS.has(relPath) ? undefined : shareImage(config.siteUrl),
     type: 'website',
-    hreflang: indexHreflangLinks(config.siteUrl, relPath, meta.lang),
+    // A tag is exact editorial text and may not exist in the other editions.
+    hreflang: tagged
+      ? selfHreflangLinks(meta.url, meta.lang)
+      : indexHreflangLinks(config.siteUrl, relPath, meta.lang),
   });
-  return withHtmlBody(shell, injectHead(html, metaTags, meta.lang));
+  const html = injectHead(await shell.text(), metaTags, meta.lang);
+  if (list && page?.data.length) {
+    return withHtmlBody(
+      shell,
+      injectRoot(html, listContentHtml(list, page.data), listDataScript(list, page)),
+    );
+  }
+  // A temporary failure must not permanently drop a valid tag from search.
+  // Readers still have the SPA. The 503 and Retry-After let crawlers retry.
+  return withHtmlBody(shell, html, tagged ? 503 : 200);
 }
 
 function handleHome(env: Env, request: Request, config: Config, lang: Language) {
@@ -387,6 +426,7 @@ function handleHome(env: Env, request: Request, config: Config, lang: Language) 
     },
     config,
     '/',
+    { kind: 'home', lang },
   );
 }
 
@@ -400,6 +440,7 @@ async function handleArticle(
   const result = await fetchArticle(config, slug, request.signal);
   if (result.status !== 200) return readerError(env, request, config, reqLang, result.status);
   const article = result.data;
+  if (article.status !== 'published') return readerError(env, request, config, reqLang, 404);
   const lang = article.language;
   const canonical = editionUrl(config.siteUrl, lang, `/article/${article.slug}`);
 
@@ -429,8 +470,7 @@ async function handleArticle(
     hreflang: articleHreflangLinks(config.siteUrl, article),
     preloadImage: hero,
   });
-  // Server-render the article text into #root so crawlers (and Google News) get
-  // the full content without executing JS; React replaces it on mount.
+  // Readers and crawlers receive the same visible article before React starts.
   return withHtmlBody(
     shell,
     injectRoot(
@@ -460,6 +500,7 @@ function handleCategory(
     },
     config,
     `/${slug}`,
+    { kind: 'category', lang, category },
   );
 }
 
@@ -499,6 +540,8 @@ function handleSearch(env: Env, request: Request, config: Config, lang: Language
 
 /** A story tag's page: titled in the edition, indexable like any section. */
 function handleTag(env: Env, request: Request, config: Config, tag: string, lang: Language) {
+  if (!tag.trim() || tag !== tag.trim() || /\p{Cc}/u.test(tag))
+    return readerError(env, request, config, lang, 404);
   const relPath = `/tag/${encodeURIComponent(tag)}`;
   return renderIndexPage(
     env,
@@ -511,6 +554,7 @@ function handleTag(env: Env, request: Request, config: Config, tag: string, lang
     },
     config,
     relPath,
+    { kind: 'tag', lang, tag },
   );
 }
 
@@ -542,6 +586,7 @@ interface SitemapUrl {
   loc: string;
   lastmod?: string;
   news?: string;
+  image?: string;
 }
 
 function xmlResponse(body: string, contentType: string): Response {
@@ -556,14 +601,19 @@ function urlset(urls: SitemapUrl[], withNews = false): Response {
     .map((u) => {
       const parts = [`<loc>${escapeXml(u.loc)}</loc>`];
       if (u.lastmod) parts.push(`<lastmod>${escapeXml(u.lastmod)}</lastmod>`);
+      if (u.image)
+        parts.push(`<image:image><image:loc>${escapeXml(u.image)}</image:loc></image:image>`);
       if (u.news) parts.push(u.news);
       return `  <url>${parts.join('')}</url>`;
     })
     .join('\n');
   const newsNs = withNews ? ' xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"' : '';
+  const imageNs = urls.some((entry) => entry.image)
+    ? ' xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"'
+    : '';
   return xmlResponse(
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
-      `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"${newsNs}>\n${entries}\n</urlset>`,
+      `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"${newsNs}${imageNs}>\n${entries}\n</urlset>`,
     'application/xml',
   );
 }
@@ -629,6 +679,7 @@ async function handleSitemapArticles(
     result.data.map((article) => ({
       loc: articleUrl(config, article),
       lastmod: article.updatedAt,
+      image: article.heroImage?.url,
     })),
   );
 }

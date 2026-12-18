@@ -10,13 +10,25 @@ export interface NewChannelJob {
   action: ChannelJobAction;
 }
 
+// Let feed publication settle and older workers finish rolling off before they
+// can claim an unfamiliar Story job. All other jobs use the immediate DB default.
+const storyChannels = new Set(['instagram-story:en', 'instagram-story:es']);
+
 /** Queue jobs — called inside the transaction of the article change they follow. */
 export async function enqueueJobs(
   executor: Executor,
   jobs: readonly NewChannelJob[],
 ): Promise<void> {
   if (jobs.length === 0) return;
-  await executor.insert(channelJobs).values([...jobs]);
+  await executor
+    .insert(channelJobs)
+    .values(
+      jobs.map((job) =>
+        job.action === 'publish' && storyChannels.has(job.channel)
+          ? { ...job, nextAttemptAt: sql`now() + interval '10 minutes'` }
+          : job,
+      ),
+    );
 }
 
 /**

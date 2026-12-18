@@ -61,8 +61,24 @@ function fit(text: string, limit: number): string {
   return `${result.trimEnd()}…`;
 }
 
+// A single existing editorial topic. Never invent a trending topic or alter an
+// invalid tag to make it pass. Leave any in-text topic to Threads itself.
+export function threadsTopic(tags: readonly string[], text: string): string | undefined {
+  if (/(?:^|\s)#\S/u.test(text)) return undefined;
+  for (const tag of tags) {
+    const clean = tag.trim().normalize('NFC').replace(/\s+/gu, ' ');
+    if (
+      clean.length <= 50 &&
+      /^[\p{L}\p{N}][\p{L}\p{M}\p{N} '\u2019-]*$/u.test(clean) &&
+      /\p{L}/u.test(clean)
+    )
+      return clean;
+  }
+  return undefined;
+}
+
 function caption(article: Article, domain: string) {
-  const url = articlePublicUrl(domain, article.language, article.slug);
+  const url = `${articlePublicUrl(domain, article.language, article.slug)}?utm_source=threads`;
   if (/[?#@\\\s]/.test(domain)) throw new Error('Threads requires a public article domain');
   const budget = POST_LIMIT - Buffer.byteLength(`\n\n${url}`);
   if (budget < 4) throw new Error('Threads article URL exceeds post budget');
@@ -74,8 +90,11 @@ function caption(article: Article, domain: string) {
   const reserved = photo
     ? Math.min(Buffer.byteLength(photo), ALT_LIMIT / 2) + Buffer.byteLength(' — ')
     : 0;
+  const text = [Buffer.byteLength(full) <= budget ? full : fit(title, budget), url].join('\n\n');
+  const topic = threadsTopic(article.tags, text);
   return {
-    text: [Buffer.byteLength(full) <= budget ? full : fit(title, budget), url].join('\n\n'),
+    text,
+    ...(topic ? { topic_tag: topic } : {}),
     alt_text: fit([fit(title, ALT_LIMIT - reserved), photo].filter(Boolean).join(' — '), ALT_LIMIT),
   };
 }

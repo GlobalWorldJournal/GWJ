@@ -85,6 +85,22 @@ describe('api', () => {
     }
   });
 
+  it('fetches story and carousel JPEGs from authenticated preview paths', async () => {
+    const jpeg = new Blob(['preview'], { type: 'image/jpeg' });
+    const mock = vi.fn().mockResolvedValue({ ok: true, blob: async () => jpeg });
+    vi.stubGlobal('fetch', mock);
+    for (const format of ['story', 'slide-1', 'slide-2', 'slide-3'] as const) {
+      await expect(getArticleCard('private-token', 'a1', undefined, format)).resolves.toBe(jpeg);
+      expect(mock).toHaveBeenLastCalledWith(
+        expect.stringContaining(`/api/admin/articles/a1/social/${format}.jpg`),
+        expect.objectContaining({
+          cache: 'no-store',
+          headers: expect.objectContaining({ Authorization: 'Bearer private-token' }),
+        }),
+      );
+    }
+  });
+
   it('parses a valid PaginatedArticles payload', async () => {
     vi.stubGlobal('fetch', mockFetchOnce(validPayload));
 

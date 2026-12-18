@@ -5,6 +5,7 @@ import rateLimit from 'express-rate-limit';
 import type { Health } from '@gwj/shared-types';
 import { parseCorsOrigins, type Env } from './env';
 import { createPublicRouter } from './routes/public';
+import { createEngagementRouter } from './routes/engagement';
 import { createAuthRouter } from './routes/auth';
 import { createAdminRouter } from './routes/admin';
 import { createMentionOauthRouter } from './routes/mentionOauth';
@@ -195,6 +196,8 @@ export function buildApp(env: Env, options: CreateAppOptions = {}): BuiltApp {
     stripeWebhookHandler(adBooking),
   );
 
+  // Isolate anonymous reading signals from the API's general 1 MB body limit.
+  app.use('/api', createEngagementRouter(allowlist));
   app.use(express.json({ limit: '1mb' }));
 
   // Specific mounts first so their dedicated limiters apply without the public

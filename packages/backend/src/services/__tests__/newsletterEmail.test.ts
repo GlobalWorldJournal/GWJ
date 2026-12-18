@@ -66,10 +66,16 @@ describe('digest email', () => {
     expect(mail.subject).toBe('Le point du matin: Markets <Rally> & More');
     expect(mail.html).toContain('Markets &lt;Rally&gt; &amp; More');
     expect(mail.html).not.toContain('<Rally>');
-    expect(mail.html).toContain('href="https://globalworldjournal.com/fr/article/markets-rally"');
-    expect(mail.html).toContain('href="https://globalworldjournal.com/fr/article/two"');
+    expect(mail.html).toContain(
+      'href="https://globalworldjournal.com/fr/article/markets-rally?utm_source=newsletter"',
+    );
+    expect(mail.html).toContain(
+      'href="https://globalworldjournal.com/fr/article/two?utm_source=newsletter"',
+    );
     expect(mail.html).toContain('alt="Markets &lt;Rally&gt; &amp; More"');
-    expect(mail.text).toContain('https://globalworldjournal.com/fr/article/two');
+    expect(mail.text).toContain(
+      'https://globalworldjournal.com/fr/article/two?utm_source=newsletter',
+    );
   });
 
   it('offers RFC 8058 one-click unsubscribe and a visible unsubscribe link', () => {

@@ -1,4 +1,4 @@
-import { Suspense, lazy, type ReactElement, type ReactNode } from 'react';
+import { Suspense, lazy, type ComponentType, type ReactElement, type ReactNode } from 'react';
 import {
   Outlet,
   Route,
@@ -22,16 +22,35 @@ import { NotFound } from './pages/NotFound';
 // landing page) and NotFound is tiny and doubles as a fallback target. Every
 // other route is code-split so readers never download admin/static/secondary
 // JS up front. Vite emits one chunk per dynamic import below.
-const ArticlePage = lazy(() =>
-  import('./pages/ArticlePage').then((m) => ({ default: m.ArticlePage })),
-);
+// For a direct visit to an already rendered page, leave the worker HTML in
+// place while its chunk loads. React.lazy alone would replace it with a
+// skeleton on first mount. Other routes retain normal Suspense behaviour.
+const readerImports = {
+  article: () => import('./pages/ArticlePage').then((m) => ({ default: m.ArticlePage })),
+  category: () => import('./pages/Category').then((m) => ({ default: m.Category })),
+  tag: () => import('./pages/TagPage').then((m) => ({ default: m.TagPage })),
+};
+type ReaderKind = keyof typeof readerImports;
+const readerPages: Record<ReaderKind, ComponentType> = {
+  article: lazy(readerImports.article),
+  category: lazy(readerImports.category),
+  tag: lazy(readerImports.tag),
+};
+
+function ReaderPage({ kind }: { kind: ReaderKind }) {
+  const Component = readerPages[kind];
+  return <Component />;
+}
+
+export async function prepareReaderPage(kind: ReaderKind) {
+  readerPages[kind] = (await readerImports[kind]()).default;
+}
+
 const AuthorPage = lazy(() =>
   import('./pages/AuthorPage').then((m) => ({ default: m.AuthorPage })),
 );
-const TagPage = lazy(() => import('./pages/TagPage').then((m) => ({ default: m.TagPage })));
 const Instagram = lazy(() => import('./pages/Instagram').then((m) => ({ default: m.Instagram })));
 const Search = lazy(() => import('./pages/Search').then((m) => ({ default: m.Search })));
-const Category = lazy(() => import('./pages/Category').then((m) => ({ default: m.Category })));
 const AdminApp = lazy(() => import('./admin/AdminApp').then((m) => ({ default: m.AdminApp })));
 
 const AboutUs = lazy(() => import('./pages/static/AboutUs').then((m) => ({ default: m.AboutUs })));
@@ -141,7 +160,7 @@ function publicRoutes(): ReactNode {
           path="article/:slug"
           element={
             <Suspense fallback={<ArticleLoading />}>
-              <ArticlePage />
+              <ReaderPage kind="article" />
             </Suspense>
           }
         />
@@ -168,7 +187,7 @@ function publicRoutes(): ReactNode {
             path="tag/:tag"
             element={
               <Suspense fallback={<ListSkeleton />}>
-                <TagPage />
+                <ReaderPage kind="tag" />
               </Suspense>
             }
           />
@@ -191,7 +210,7 @@ function publicRoutes(): ReactNode {
             path=":category"
             element={
               <Suspense fallback={<ListSkeleton grid />}>
-                <Category />
+                <ReaderPage kind="category" />
               </Suspense>
             }
           />

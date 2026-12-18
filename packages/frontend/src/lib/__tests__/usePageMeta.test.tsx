@@ -202,6 +202,12 @@ describe('page metadata when React takes over', () => {
     expect(content('og:url')).toMatch(/\/search$/);
     view.rerender(page('/es/tag/UE%2fOTAN', tagMeta('UE/OTAN', 'es')));
     expect(content('og:url')).toMatch(/\/es\/tag\/UE%2FOTAN$/);
+    expect(document.head.querySelector('link[hreflang="en"]')).toBeNull();
+    expect(document.head.querySelector('link[hreflang="fr"]')).toBeNull();
+    expect(document.head.querySelector('link[hreflang="es"]')).toHaveAttribute(
+      'href',
+      content('og:url'),
+    );
     view.rerender(page('/', homeMeta('en')));
     expect(content('robots')).toBe('max-image-preview:large');
   });

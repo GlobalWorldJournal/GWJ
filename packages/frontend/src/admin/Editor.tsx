@@ -11,6 +11,7 @@ import {
   findWriterByName,
   isLanguage,
   isFeaturedWithPhoto,
+  metaProfilesFor,
   type Article,
   type ArticleInput,
   type ArticleUpdate,
@@ -304,7 +305,7 @@ function EditorForm({ initial, article }: EditorFormProps) {
     onSuccess: (response) => {
       setForm((current) => ({
         ...current,
-        heroImage: { url: response.url, alt: current.heroImage?.alt ?? '' },
+        heroImage: { ...response, alt: current.heroImage?.alt ?? '' },
       }));
     },
   });
@@ -532,11 +533,20 @@ function EditorForm({ initial, article }: EditorFormProps) {
             <Field label="Social image URL (defaults to the hero image)">
               <TextInput value={form.ogImage} onChange={(value) => update('ogImage', value)} />
             </Field>
-            {!isLive && form.language === 'en' ? (
+            {form.heroImage?.width && form.heroImage.height ? (
+              <p className="text-[0.85rem] text-ink-soft">
+                Hero photo · {form.heroImage.width} × {form.heroImage.height}.{' '}
+                {form.heroImage.width < 1200 ||
+                form.heroImage.width * form.heroImage.height <= 300_000
+                  ? 'For Discover, choose an original at least 1200 px wide and over 300,000 pixels. Avoid enlarging a small image.'
+                  : 'Check the main subject remains visible in a landscape 16:9 crop for Discover.'}
+              </p>
+            ) : null}
+            {!isLive && form.language !== 'fr' ? (
               <p className="text-[0.85rem] text-ink-soft">
                 {isFeaturedWithPhoto(form)
-                  ? 'Eligible for @globalworldjournal on Instagram and Threads when connected.'
-                  : 'Only English stories with a featured rank above zero and a hero photo qualify for @globalworldjournal.'}
+                  ? `Eligible for @${metaProfilesFor(form.language).username} on Instagram and Threads. The Story waits at least 10 minutes for a confirmed feed post.`
+                  : `Only ${form.language === 'es' ? 'Spanish' : 'English'} stories with a featured rank above zero and a hero photo qualify for @${metaProfilesFor(form.language).username}.`}
               </p>
             ) : null}
             {saved?.heroImage && token && !dirty && !busy && !heroUpload.isPending ? (
