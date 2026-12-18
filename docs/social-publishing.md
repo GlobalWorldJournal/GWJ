@@ -15,9 +15,21 @@ For a new featured article with a photo, the English and Spanish Instagram accou
 
 In **Preview social card**, check **Story** for the vertical crop and **Carousel** for the headline, context and reading prompt. A concise deck or complete lead sentence is needed for the context slide. **Reel** exports a silent 20-second MP4 on supported browsers. Check all three slides before downloading. Carousel and Reel exports stay private until an editor shares them separately. Reload the article after a version conflict so all slides use the same saved revision.
 
+### Check a first Story after enabling a new edition
+
+New featured photos use the automatic queue. For a separately approved article that was already in the feed at activation, an operator can inspect one edition and one exact article revision from the deployed backend.
+
+```sh
+bun run src/channels/storyLaunchCli.ts inspect <en-or-es> <article-id> <updatedAt-UTC-ISO> --target-database=gwj
+```
+
+The command checks the account, the feed receipt, the bio list and Instagram's active Stories. For an approved first delivery only, if the result is `eligible`, replace `inspect` with `queue` and keep all other arguments unchanged. This creates one Story job for the normal worker. The article must be a published feature with a photo, at least ten minutes old and under 24 hours old. Any previous Story job or receipt for that article or an active Story on the account blocks the manual launch. This restriction on other active Stories applies only to this operator command.
+
+After the dashboard confirms delivery, run `inspect` again. A `live` result means the receipt matches a media ID in Instagram's active Stories. The command only displays a permalink for the expected profile. If the check fails, inspect the dashboard and account before taking further action. Never republish the article to trigger a Story.
+
 ## Confirm deliveries
 
-In the dashboard, open **Social deliveries**. The private report shows the latest job per article and channel from recent activity, up to 60 entries. It starts with the last 24 hours. Use **Include older deliveries** to review earlier entries. Filter by format and edition, then use **Refresh deliveries** to request a new snapshot. Times are UTC. A pending Story shows the earliest time the worker can try it. A retry has its own deadline.
+In the dashboard, open **Social deliveries**. The private report shows the latest job per article and channel from recent activity, up to 60 entries. It starts with the last 24 hours. Use **Include older deliveries** to review earlier entries. Filter by format and edition, then use **Refresh deliveries** to request a new snapshot. Times are UTC. A pending Story shows the earliest time the worker can try it. A retry has its own deadline. For 24 hours after confirmation, the account link opens that edition’s Instagram Stories. A Story removed early may no longer appear.
 
 **Confirmed** means GWJ has a matching publication receipt. It cannot tell whether someone later deleted the post on the platform. For **Needs review**, check the destination before taking any action. A lost confirmation can follow a successful post. **Skipped** means the worker finished without a recorded publication. The report never sends or retries a post.
 

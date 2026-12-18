@@ -21,7 +21,7 @@ import { checkEditionProfile, INSTAGRAM_GRAPH, INSTAGRAM_UNIFIED_GRAPH } from '.
 const INSTAGRAM_TIMEOUT_MS = 10_000;
 const CAPTION_LIMIT = 2_200;
 const ALT_TEXT_LIMIT = 1_000;
-const STORY_LIFETIME_MS = 24 * 60 * 60 * 1000;
+export const STORY_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
 type Account = {
   accountId: string;
@@ -75,7 +75,7 @@ function parseContainer(
 
 /** A Story points readers to the profile link. Wait for that article to actually
  * be visible there, under a confirmed feed delivery to the same account. */
-async function checkStoryLink(article: Article, account: Account): Promise<void> {
+export async function storyFeedReceipt(article: Article, account: Account) {
   const { language } = article;
   const post = await channelPostFor(article.id, `instagram:${language}`);
   if (
@@ -88,8 +88,9 @@ async function checkStoryLink(article: Article, account: Account): Promise<void>
     !graphId.safeParse(post.ref.mediaId).success ||
     !(await instagramFeed(language)).data.some((item) => item.slug === article.slug)
   ) {
-    throw new InstagramError('story', 'article not available in the profile feed');
+    return null;
   }
+  return post;
 }
 
 function fit(text: string, limit: number): string {
@@ -235,7 +236,9 @@ function buildInstagramChannel(
         const first = article.firstPublishedAt ?? article.publishedAt;
         const age = first ? Date.now() - Date.parse(first) : Number.NaN;
         if (!Number.isFinite(age) || age < 0 || age >= STORY_LIFETIME_MS) return;
-        await checkStoryLink(article, account);
+        if (!(await storyFeedReceipt(article, account))) {
+          throw new InstagramError('story', 'article not available in the profile feed');
+        }
       }
       if (!state || state.revision !== article.updatedAt) {
         let imageUrl: string;
@@ -333,7 +336,7 @@ function buildInstagramChannel(
   };
 }
 
-function instagramAccounts(env: Env) {
+export function instagramAccounts(env: Env) {
   const editions = [
     [
       'en',
