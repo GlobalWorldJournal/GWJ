@@ -8,7 +8,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import worker from '../../worker';
 
 const SHELL =
-  '<!doctype html><html lang="en"><head><title>App</title></head><body><div id="root"></div></body></html>';
+  '<!doctype html><html lang="en"><head><title>App</title><link rel="alternate" type="application/rss+xml" href="/feed.xml" /></head><body><div id="root"></div></body></html>';
 const SITE = 'https://globalworldjournal.com';
 const API = 'https://api.example.test';
 
@@ -68,6 +68,8 @@ describe('worker brand and editorial images', () => {
       expect(html).toContain(`property="og:image" content="${origin}/brand/share.png"`);
       expect(html).toContain(`name="twitter:image" content="${origin}/brand/share.png"`);
       expect(html).toContain('property="og:image:width" content="1200"');
+      expect(html).toContain('https://t.me/gwj_ES');
+      expect(html).toContain('https://t.me/GWJOfficial');
       expect(html).toContain('property="og:image:height" content="630"');
       expect(html).toContain('name="twitter:card" content="summary_large_image"');
     }
@@ -86,6 +88,8 @@ describe('worker brand and editorial images', () => {
     expect(html).toContain(`property="og:image" content="${SITE}/brand/share.png"`);
     expect(html).toContain(`"logo":{"@type":"ImageObject","url":"${SITE}/brand/avatar.png"`);
     expect(html).not.toContain('"image":[');
+    expect(html).not.toContain('article:tag');
+    expect(html).not.toContain('"keywords"');
     expect(html).not.toContain('<figure>');
     expect(html).not.toContain('rel="preload"');
     const feed = await (await get('/feed.xml')).text();
@@ -107,6 +111,64 @@ describe('worker brand and editorial images', () => {
     expect(html).not.toContain('/brand/share.png');
   });
 
+  it('uses custom SEO fields even without a hero and localizes the sharing URL', async () => {
+    const article = apiArticle({
+      slug: 'economie',
+      language: 'fr',
+      seo: {
+        metaTitle: 'Emploi & salaires',
+        metaDescription: 'L’emploi en France',
+        ogImage: `${SITE}/card.jpg?w=1200&h=630`,
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(article)));
+    const html = await (await get('/fr/article/economie?ref=network')).text();
+    expect(html).toContain(`property="og:url" content="${SITE}/fr/article/economie"`);
+    expect(html).toContain('property="og:title" content="Emploi &amp; salaires"');
+    expect(html).toContain('name="twitter:description" content="L’emploi en France"');
+    expect(html).toContain(`name="twitter:image" content="${SITE}/card.jpg?w=1200&amp;h=630"`);
+    expect(html).toContain('type="application/rss+xml" href="/fr/feed.xml"');
+    expect(html).toContain('<p>Par Ana</p>');
+    expect(html).not.toContain('<figure>');
+    expect(html).not.toContain('"image":[');
+    expect(html).not.toContain('/brand/share.png');
+  });
+
+  it('publishes the same six distinct, escaped topics in Open Graph and NewsArticle', async () => {
+    const topics = ['Economía', 'R&D', 'A "quote"', '</script>', 'New York', 'Mundo'];
+    const article = apiArticle({
+      slug: 'temas',
+      title: `${'An article title '.repeat(8)}with a complete ending`,
+      language: 'es',
+      tags: [
+        ' Economía ',
+        '  ',
+        'ECONOMÍA',
+        'X'.repeat(81),
+        'R&D',
+        'A "quote"',
+        '</script>',
+        'New   York',
+        'Mundo',
+        'Otro',
+      ],
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(article)));
+    const html = await (await get('/es/article/temas')).text();
+    expect(html.match(/property="article:tag"/g)).toHaveLength(topics.length);
+    expect(html).toContain('property="article:tag" content="R&amp;D"');
+    expect(html).toContain('property="article:tag" content="A &quot;quote&quot;"');
+    expect(html).toContain('property="article:tag" content="&lt;/script&gt;"');
+    const json = /<script type="application\/ld\+json" data-gwj-jsonld>(.*?)<\/script>/.exec(
+      html,
+    )?.[1];
+    expect(JSON.parse(json ?? '{}')).toMatchObject({
+      '@type': 'NewsArticle',
+      keywords: topics,
+      headline: article.title,
+    });
+  });
+
   it('preserves the asset URL, MIME type and cache policy without loading the SPA', async () => {
     for (const path of ['/brand/gwj.svg?lang=es', '/favicon.svg?v=2', '/brand/masthead.svg']) {
       const env = makeEnv();
@@ -116,6 +178,107 @@ describe('worker brand and editorial images', () => {
       env.ASSETS.fetch.mockResolvedValue(asset);
       expect(await get(path, env)).toBe(asset);
       expect(env.ASSETS.fetch.mock.calls[0]?.[0].url).toBe(`${SITE}${path}`);
+    }
+  });
+});
+
+describe('worker status codes and cache behavior', () => {
+  it.each([429, 500, 503])('returns a retryable page for API status %i', async (status) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status })));
+    const response = await get('/es/article/temporal');
+    expect(response.status).toBe(503);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('retry-after')).toBe('60');
+    const html = await response.text();
+    expect(html).toContain('<html lang="es"');
+    expect(html).toContain('<div id="root">');
+    expect(html).not.toContain('noindex');
+    expect(html).not.toContain('NewsArticle');
+  });
+
+  it('does not turn a failed request, a broken payload or missing API configuration into a 404', async () => {
+    const put = vi.fn();
+    vi.stubGlobal('caches', { default: { match: vi.fn(), put } });
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValueOnce(new Response('not-json'))
+        .mockResolvedValueOnce(Response.json({ unexpected: true })),
+    );
+    for (const slug of ['offline', 'bad-json', 'schema']) {
+      expect((await get(`/article/${slug}`)).status).toBe(503);
+    }
+    expect((await get('/article/story', { ...makeEnv(), API_BASE_URL: '' })).status).toBe(503);
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('keeps valid content when cache reads and writes fail', async () => {
+    const match = vi.fn().mockRejectedValue(new Error('read'));
+    const put = vi.fn().mockRejectedValue(new Error('write'));
+    vi.stubGlobal('caches', { default: { match, put } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(apiArticle({ slug: 'live' }))));
+    const response = await get('/article/live');
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('NewsArticle');
+    expect(put).toHaveBeenCalledOnce();
+  });
+
+  it.each(['/sitemap.xml', '/sitemap-news.xml', '/sitemap-articles-1.xml', '/es/feed.xml'])(
+    'does not substitute an empty %s for an upstream outage',
+    async (path) => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 503 })));
+      const response = await get(path);
+      expect(response.status).toBe(503);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+    },
+  );
+
+  it.each(['/es/author/desconocido', '/es/unknown', '/es/bad/path', '/es/tag/%E0%A4'])(
+    'serves a localized 404 for a missing reader page %s',
+    async (path) => {
+      const response = await get(path);
+      const html = await response.text();
+      expect(response.status).toBe(404);
+      expect(html).toContain('Página no encontrada');
+      expect(html).toContain('name="robots" content="noindex"');
+      expect(html).not.toContain('property="og:image"');
+    },
+  );
+
+  it('returns the same status for HEAD and GET without a HEAD body', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
+    const response = await worker.fetch(
+      new Request(`${SITE}/article/missing`, { method: 'HEAD' }),
+      makeEnv(),
+    );
+    expect(response.status).toBe(404);
+    expect(response.body).toBeNull();
+  });
+
+  it('preserves CMS, file and multi-segment reader routes', async () => {
+    for (const path of [
+      '/admin',
+      '/admin/editor/123',
+      '/assets/app.js',
+      '/manifest.webmanifest',
+      '/robots.txt',
+    ]) {
+      const env = makeEnv();
+      expect((await get(path, env)).status).toBe(200);
+      expect(env.ASSETS.fetch.mock.calls[0]?.[0].url).toBe(`${SITE}${path}`);
+    }
+    for (const path of [
+      '/fr/advertise/start',
+      '/es/advertise/dashboard',
+      '/advertise/success',
+      '/newsletter/confirm',
+      '/es/newsletter/unsubscribe',
+    ]) {
+      const response = await get(path);
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain(`rel="canonical" href="${SITE}${path}"`);
     }
   });
 });
@@ -304,6 +467,9 @@ describe('worker locale parsing', () => {
     const xml = await (await get('/sitemap-pages.xml')).text();
     expect(xml).toContain(`<loc>${SITE}/es/world</loc>`);
     expect(xml).toContain(`<loc>${SITE}/fr/author/eleanor-vance</loc>`);
+    expect(xml).toContain(`<loc>${SITE}/es/corrections</loc>`);
+    expect(xml).toContain(`<loc>${SITE}/fr/newsletters</loc>`);
+    expect(xml).not.toContain('newsletter/confirm');
   });
 
   it('the news sitemap holds only the last 48 hours, with each story\u2019s language', async () => {
@@ -339,11 +505,10 @@ describe('worker locale parsing', () => {
     const env = makeEnv();
     const fetchSpy = vi
       .fn()
-      .mockResolvedValue(
-        new Response(
-          JSON.stringify(apiPage([apiArticle({ slug: 'hola', title: 'Hola', language: 'es' })])),
-        ),
-      );
+      .mockResolvedValueOnce(
+        Response.json(apiPage([apiArticle({ slug: 'hola', title: 'Hola', language: 'es' })])),
+      )
+      .mockResolvedValueOnce(Response.json(apiPage([])));
     vi.stubGlobal('fetch', fetchSpy);
 
     const xml = await (await get('/es/feed.xml', env)).text();
@@ -444,6 +609,8 @@ describe('worker locale parsing', () => {
     const feed = await (await get('/fr/feed.xml')).text();
     expect(feed).toContain('<description>L’actualité en direct');
     expect(feed).toContain('<language>fr</language>');
+    expect(feed).toContain(`<image><url>${SITE}/favicon.png</url>`);
+    expect(feed).toContain(`<link>${SITE}/fr</link><width>64</width><height>64</height></image>`);
   });
 
   it('pages allow large image previews; search results are never indexed', async () => {

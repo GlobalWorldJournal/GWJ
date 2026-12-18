@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -10,11 +10,11 @@ import {
 import { LanguageProvider } from '../../lib/i18n';
 import { Footer } from '../Footer';
 
-function renderFooter(lang: 'en' | 'fr') {
+function renderFooter(lang: 'en' | 'es' | 'fr') {
   const client = new QueryClient();
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[lang === 'en' ? '/' : `/${lang}`]}>
         <LanguageProvider lang={lang}>
           <Footer />
         </LanguageProvider>
@@ -22,6 +22,35 @@ function renderFooter(lang: 'en' | 'fr') {
     </QueryClientProvider>,
   );
 }
+
+describe('Footer groups', () => {
+  it('toggles independent mobile groups without duplicating or unmounting edition links', () => {
+    renderFooter('es');
+    const buttons = screen.getAllByRole('button', { expanded: false });
+    expect(buttons).toHaveLength(5);
+    const sections = screen.getByRole('button', { name: 'Secciones' });
+    const service = screen.getByRole('button', { name: 'Atención al cliente' });
+    const list = document.getElementById(sections.getAttribute('aria-controls') ?? '');
+    const world = screen.getByRole('link', { name: 'Mundo' });
+    expect(list).toContainElement(world);
+    expect(list).toHaveClass('hidden', 'sm:flex');
+
+    fireEvent.click(sections);
+    expect(sections).toHaveAttribute('aria-expanded', 'true');
+    expect(list).not.toHaveClass('hidden');
+    expect(world).toHaveAttribute('href', '/es/world');
+    fireEvent.click(service);
+    expect(screen.getByRole('link', { name: 'Contáctanos' })).toHaveAttribute(
+      'href',
+      '/es/contact',
+    );
+    fireEvent.click(sections);
+    expect(service).toHaveAttribute('aria-expanded', 'true');
+    expect(sections).toHaveAttribute('aria-expanded', 'false');
+    expect(list).toHaveClass('hidden', 'sm:flex');
+    expect(screen.getByRole('link', { name: 'Mundo' })).toBe(world);
+  });
+});
 
 describe('Footer social links', () => {
   it('links the Telegram channel and the Mention profile as named icons in a new tab', () => {

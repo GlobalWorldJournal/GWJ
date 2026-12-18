@@ -74,16 +74,31 @@ const WITHDRAWN_IMAGE_PATH = '/icon-512.png';
 /** Telegram's answer once a post is past the window in which a bot may delete it. */
 const CANNOT_DELETE = /message can't be deleted/i;
 
-/**
- * Build the HTML caption for a Telegram post: a bold title, the deck (when present),
- * then a "Read: <url>" line pointing at the canonical apex article URL. Title and
- * deck are HTML-escaped; the URL is already a controlled value.
- */
+const READ_STORY: Record<Language, string> = {
+  en: 'Read the full story',
+  es: 'Leer la noticia completa',
+  fr: 'Lire l’article complet',
+};
+
+/** Leave room for the link even in a photo caption. Count the visible text
+ * before escaping, so a cut cannot split an HTML entity or a surrogate pair. */
 function buildCaption(article: Article, url: string): string {
-  const lines = [`<b>${escapeHtml(article.title)}</b>`];
+  const label = READ_STORY[article.language];
+  const maxTitle = 1024 - label.length - 2;
+  const headline = article.title.trim();
+  const title =
+    headline.length <= maxTitle
+      ? headline
+      : `${headline
+          .slice(0, maxTitle - 1)
+          .replace(/[\uD800-\uDBFF]$/, '')
+          .trimEnd()}…`;
+  const lines = [`<b>${escapeHtml(title)}</b>`];
   const deck = article.deck?.trim();
-  if (deck && deck.length > 0) lines.push(escapeHtml(deck));
-  lines.push(`Read: ${url}`);
+  if (deck && deck !== title && deck.length + title.length + label.length + 4 <= 1024) {
+    lines.push(escapeHtml(deck));
+  }
+  lines.push(`<a href="${escapeHtml(url)}">${label}</a>`);
   return lines.join('\n\n');
 }
 

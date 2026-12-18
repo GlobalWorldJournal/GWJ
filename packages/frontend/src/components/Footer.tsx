@@ -1,3 +1,4 @@
+import { useId, useState, type ReactNode } from 'react';
 import {
   CATEGORIES,
   categorySlug,
@@ -82,7 +83,38 @@ function socialLinks(lang: Language) {
 }
 
 const FOOTER_LINK_CLASS =
-  'font-body text-[0.85rem] text-ink-soft transition-colors hover:text-accent';
+  'flex min-h-11 items-center font-body text-[0.85rem] text-ink-soft transition-colors hover:text-accent sm:inline';
+
+/** One list per group. Only small screens need a disclosure control. */
+function FooterGroup({ title, children }: { title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div>
+      <h3 className="label text-[0.6875rem] font-bold text-ink sm:mb-2">
+        <span className="hidden sm:block">{title}</span>
+        <button
+          type="button"
+          className="flex min-h-11 w-full items-center justify-between text-left sm:hidden"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setOpen((value) => !value)}
+        >
+          {title}
+          <span aria-hidden="true" className="text-lg font-normal leading-none">
+            {open ? '−' : '+'}
+          </span>
+        </button>
+      </h3>
+      <ul
+        id={id}
+        className={`${open ? 'flex' : 'hidden'} flex-col text-sm leading-5 sm:flex sm:gap-1.5`}
+      >
+        {children}
+      </ul>
+    </div>
+  );
+}
 
 /** WSJ-style multi-column footer: link groups + wordmark + copyright. */
 export function Footer({ showSignup = true }: { showSignup?: boolean }) {
@@ -90,41 +122,35 @@ export function Footer({ showSignup = true }: { showSignup?: boolean }) {
 
   return (
     <footer className="mx-auto w-full max-w-6xl bg-paper px-4 wrap-anywhere">
-      <div className="border-t-3 border-ink py-6">
-        {showSignup ? <NewsletterSignup className="mb-5 border-b border-rule pb-5" /> : null}
-        <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-5 lg:gap-x-8">
-          <div>
-            <h3 className="label mb-2 text-[0.6875rem] font-bold text-ink">{t('sectionsTitle')}</h3>
-            <ul className="flex flex-col gap-2 text-sm leading-5 sm:gap-1.5">
-              {CATEGORIES.map((category) => (
-                <li key={category}>
-                  <LocaleLink to={`/${categorySlug(category)}`} className={FOOTER_LINK_CLASS}>
-                    {categoryLabel(category, lang)}
+      <div className="border-t-3 border-ink pb-6 sm:pt-6">
+        {showSignup ? (
+          <NewsletterSignup className="border-b border-rule py-5 sm:mb-5 sm:pt-0" />
+        ) : null}
+        <div className="divide-y divide-rule sm:grid sm:grid-cols-3 sm:gap-x-4 sm:gap-y-6 sm:divide-y-0 lg:grid-cols-5 lg:gap-x-8">
+          <FooterGroup title={t('sectionsTitle')}>
+            {CATEGORIES.map((category) => (
+              <li key={category}>
+                <LocaleLink to={`/${categorySlug(category)}`} className={FOOTER_LINK_CLASS}>
+                  {categoryLabel(category, lang)}
+                </LocaleLink>
+              </li>
+            ))}
+          </FooterGroup>
+
+          {COLUMNS.map((column) => (
+            <FooterGroup key={column.titleKey} title={t(column.titleKey)}>
+              {column.links.map((link) => (
+                <li key={link.labelKey}>
+                  <LocaleLink to={link.to} className={FOOTER_LINK_CLASS}>
+                    {t(link.labelKey)}
                   </LocaleLink>
                 </li>
               ))}
-            </ul>
-          </div>
-
-          {COLUMNS.map((column) => (
-            <div key={column.titleKey}>
-              <h3 className="label mb-2 text-[0.6875rem] font-bold text-ink">
-                {t(column.titleKey)}
-              </h3>
-              <ul className="flex flex-col gap-2 text-sm leading-5 sm:gap-1.5">
-                {column.links.map((link) => (
-                  <li key={link.labelKey}>
-                    <LocaleLink to={link.to} className={FOOTER_LINK_CLASS}>
-                      {t(link.labelKey)}
-                    </LocaleLink>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            </FooterGroup>
           ))}
         </div>
 
-        <div className="mt-6 flex flex-col gap-3 border-t border-rule pt-5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-col gap-3 border-t border-rule pt-5 sm:mt-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-5">
             <LocaleLink to="/" className="block w-full max-w-sm sm:w-80">
               <Wordmark />

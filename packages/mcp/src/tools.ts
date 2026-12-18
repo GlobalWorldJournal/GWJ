@@ -147,7 +147,7 @@ export function registerTools(server: McpServer, client: GwjClient): McpServer {
     'create_article',
     {
       description:
-        'Create and PUBLISH a new article immediately (pass draft:true to hold it back, or scheduledAt to publish it automatically at that time). The byline is auto-assigned from the writer roster by category when `author` is omitted. Returns the article.',
+        'Create and PUBLISH a new article immediately (pass draft:true to hold it back, or scheduledAt to publish it automatically at that time). Cover one coherent story. Check for duplicates, verify and attribute sources, and confirm image permissions before publishing. Localize the headline, deck, alt text and SEO fields for the edition. When author is omitted, a roster byline is assigned by category. Returns the article.',
       inputSchema: CreateArticleShape,
     },
     (args) => {
@@ -204,7 +204,7 @@ export function registerTools(server: McpServer, client: GwjClient): McpServer {
     'upload_image',
     {
       description:
-        'Copy an image to our CDN from a remote URL (preferred) or base64 data. It is validated first: a 422 means the image is unusable (not an image, truncated, too small or too large) — try another image. Returns the CDN url. Alt text belongs on the article (heroImage.alt or the Markdown image), not here.',
+        'Copy a publication-cleared image to our CDN from a remote URL (preferred) or base64 data. Include any required credit in the article caption. It is validated first: a 422 means the image is unusable (not an image, truncated, too small or too large) — try another image. Returns the CDN url. Alt text belongs on the article (heroImage.alt or the Markdown image), not here.',
       inputSchema: UploadImageShape,
     },
     (args) => guard(async () => jsonResult(await client.uploadImage(args))),

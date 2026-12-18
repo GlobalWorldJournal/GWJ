@@ -3,7 +3,7 @@ import { findWriterBySlug, writerAvatarPath, type Writer } from '@gwj/shared-typ
 import { getArticles } from '../lib/api';
 import { useLang } from '../lib/i18n';
 import { categoryLabel, writerTitle } from '../lib/dictionary';
-import { authorMeta } from '../lib/pageMeta';
+import { authorMeta, notFoundMeta } from '../lib/pageMeta';
 import { usePageMeta } from '../lib/usePageMeta';
 import { writerPortraitUrl } from '../lib/format';
 import { LIST_PAGE_SIZE, usePagedArticles } from '../lib/usePagedArticles';
@@ -16,8 +16,8 @@ import { ListSkeleton } from '../components/Skeletons';
 export function AuthorPage() {
   const { slug = '' } = useParams();
   const { lang, t } = useLang();
-  const writer = findWriterBySlug(slug);
-  usePageMeta(authorMeta(writer, lang));
+  const writer = findWriterBySlug(slug.toLowerCase());
+  usePageMeta(writer ? authorMeta(writer, lang) : notFoundMeta(lang));
   if (!writer) {
     return <StatusMessage title={t('authorNotFound')} detail={t('authorNotFoundDetail')} />;
   }
