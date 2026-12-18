@@ -1,4 +1,4 @@
-import type { Article, Language } from '@gwj/shared-types';
+import type { Article, Language, SocialSelection } from '@gwj/shared-types';
 
 /** The distribution platforms the paper fans articles out to. */
 export type ChannelPlatform =
@@ -53,6 +53,8 @@ export interface PublishChannel {
   servesLanguage(language: Language): boolean;
   /** Whether this channel is active in the current process (config/credentials present). */
   isEnabled(): boolean;
+  /** Publication selection never restricts withdrawals of previous posts. */
+  shouldPublish?(story: SocialSelection): boolean;
   /**
    * Post one published article. Returning a `ref` (whatever the channel needs to
    * find the post again) records the delivery, so it can later be updated and

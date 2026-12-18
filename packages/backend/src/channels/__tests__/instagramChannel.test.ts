@@ -15,7 +15,7 @@ const story = {
   deck: 'The bridge links two towns.',
   heroImage: { url: PHOTO, alt: 'A bridge over a river.' },
   updatedAt: '2026-01-08T10:00:00.000Z',
-  featured: 0,
+  featured: 1,
 } as Article;
 const state = {
   accountId: '11',
@@ -198,17 +198,20 @@ describe('instagramChannels', () => {
     expect(graph).not.toHaveBeenCalled();
   });
 
-  it('restricts new deliveries to featured articles only when explicitly enabled', async () => {
-    const { channel, context, render } = setup({ INSTAGRAM_FEATURED_ONLY: true });
-    await channel.publish(story, context);
+  it('only sends featured articles with a hero, including on retries', async () => {
+    const { channel, context, render } = setup();
+    await channel.publish({ ...story, featured: 0 }, context);
+    await channel.publish({ ...story, featured: 0 }, { ...context, pending: state });
+    await channel.publish({ ...story, heroImage: undefined }, { ...context, pending: state });
     expect(render).not.toHaveBeenCalled();
+    expect(graph).not.toHaveBeenCalled();
     ready();
     await channel.publish({ ...story, featured: 2 }, context);
     expect(render).toHaveBeenCalledTimes(1);
   });
 
-  it('resumes an unsubmitted container without rendering again, even when selection changes', async () => {
-    const { channel, context, render } = setup({ INSTAGRAM_FEATURED_ONLY: true });
+  it('resumes an eligible unsubmitted container without rendering again', async () => {
+    const { channel, context, render } = setup();
     graph
       .mockResolvedValueOnce(Response.json({ status_code: 'IN_PROGRESS' }))
       .mockResolvedValueOnce(Response.json({ status_code: 'FINISHED' }))

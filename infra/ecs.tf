@@ -38,8 +38,6 @@ resource "aws_ecs_task_definition" "backend" {
       { name = "CDN_BASE_URL", value = "https://${var.cdn_domain}" },
       { name = "CORS_ORIGINS", value = var.site_origins },
       { name = "NEWSLETTER_ENABLED", value = tostring(var.newsletter_enabled) },
-      { name = "INSTAGRAM_FEATURED_ONLY", value = tostring(var.instagram_featured_only) },
-      { name = "THREADS_FEATURED_ONLY", value = tostring(var.threads_featured_only) },
       { name = "THREADS_ENABLED", value = tostring(contains(var.threads_editions, "en")) },
       { name = "THREADS_ENABLED_ES", value = tostring(contains(var.threads_editions, "es")) },
       { name = "THREADS_ENABLED_FR", value = tostring(contains(var.threads_editions, "fr")) },

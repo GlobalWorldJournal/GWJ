@@ -3,14 +3,16 @@ import {
   CATEGORIES,
   categorySlug,
   GOOGLE_PREFERRED_SOURCE_URL,
+  INSTAGRAM_PROFILE_URL,
   type Language,
   MENTION_PROFILE_URL,
   telegramChannelFor,
+  THREADS_PROFILE_URL,
 } from '@gwj/shared-types';
 import { useLang } from '../lib/i18n';
 import { LocaleLink } from '../lib/locale';
 import { categoryLabel } from '../lib/dictionary';
-import { GoogleIcon, MentionIcon, TelegramIcon } from './SocialIcons';
+import { GoogleIcon, InstagramIcon, MentionIcon, TelegramIcon, ThreadsIcon } from './SocialIcons';
 import { Wordmark } from './Wordmark';
 import { NewsletterSignup } from './NewsletterSignup';
 
@@ -77,6 +79,8 @@ const COLUMNS: FooterColumn[] = [
 function socialLinks(lang: Language) {
   return [
     { href: telegramChannelFor(lang).url, labelKey: 'onTelegram', Icon: TelegramIcon },
+    { href: INSTAGRAM_PROFILE_URL, labelKey: 'onInstagram', Icon: InstagramIcon },
+    { href: THREADS_PROFILE_URL, labelKey: 'onThreads', Icon: ThreadsIcon },
     { href: MENTION_PROFILE_URL, labelKey: 'onMention', Icon: MentionIcon },
     { href: GOOGLE_PREFERRED_SOURCE_URL, labelKey: 'preferredSource', Icon: GoogleIcon },
   ] as const;
@@ -151,11 +155,11 @@ export function Footer({ showSignup = true }: { showSignup?: boolean }) {
         </div>
 
         <div className="flex flex-col gap-3 border-t border-rule pt-5 sm:mt-6 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-5">
+          <div className="flex min-w-0 flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-3">
             <LocaleLink to="/" className="block w-full max-w-sm sm:w-80">
               <Wordmark />
             </LocaleLink>
-            <ul className="flex shrink-0 items-center gap-3">
+            <ul className="-ml-3 flex max-w-full shrink-0 flex-wrap items-center sm:ml-0">
               {socialLinks(lang).map(({ href, labelKey, Icon }) => (
                 <li key={href}>
                   <a
@@ -164,7 +168,7 @@ export function Footer({ showSignup = true }: { showSignup?: boolean }) {
                     rel="noopener noreferrer"
                     aria-label={t(labelKey)}
                     title={t(labelKey)}
-                    className="block text-ink-soft transition-colors hover:text-accent"
+                    className="flex size-11 items-center justify-center text-ink-soft transition-colors hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
                   >
                     <Icon className="h-5 w-5" />
                   </a>

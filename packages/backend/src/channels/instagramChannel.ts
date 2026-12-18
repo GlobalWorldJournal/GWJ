@@ -1,4 +1,10 @@
-import { articlePublicUrl, LanguageSchema, type Article, type Language } from '@gwj/shared-types';
+import {
+  isFeaturedWithPhoto,
+  articlePublicUrl,
+  LanguageSchema,
+  type Article,
+  type Language,
+} from '@gwj/shared-types';
 import { z } from 'zod';
 import type { Env } from '../env';
 import { publicCardUrl, renderArticleCard } from '../services/articleCardService';
@@ -137,20 +143,14 @@ function buildInstagramChannel(
     name: `instagram:${language}`,
     platform: 'instagram',
     usesCheckpoints: true,
+    shouldPublish: isFeaturedWithPhoto,
     servesLanguage: (lang) => lang === language,
     isEnabled: () => Boolean(account),
     async publish(article, { pending, checkpoint }) {
-      if (
-        !account ||
-        article.language !== language ||
-        article.status !== 'published' ||
-        !article.heroImage?.url
-      ) {
+      if (!account || article.language !== language || article.status !== 'published') {
         if (pending) throw new InstagramError('container', 'cannot resume this delivery');
         return;
       }
-      if (!pending && env.INSTAGRAM_FEATURED_ONLY === true && !(article.featured > 0)) return;
-      if (!checkpoint) throw new InstagramError('media', 'publishing requires a durable outbox');
       const { accountId } = account;
       let state = pending && parseContainer(pending, account, language);
       // A timeout may follow a successful POST. IG does not expose the published ID
@@ -161,6 +161,8 @@ function buildInstagramChannel(
           'publication unconfirmed, reconciliation required',
         );
       }
+      if (!isFeaturedWithPhoto(article)) return;
+      if (!checkpoint) throw new InstagramError('media', 'publishing requires a durable outbox');
       if (!state || state.revision !== article.updatedAt) {
         const text = cardText(article, env.FEDIVERSE_DOMAIN);
         let imageUrl: string;

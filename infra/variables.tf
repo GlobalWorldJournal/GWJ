@@ -100,13 +100,3 @@ variable "threads_editions" {
     error_message = "Only en, es and fr are supported."
   }
 }
-
-variable "threads_featured_only" {
-  type    = bool
-  default = true
-}
-
-variable "instagram_featured_only" {
-  type    = bool
-  default = false
-}

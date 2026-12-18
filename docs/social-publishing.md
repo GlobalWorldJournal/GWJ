@@ -4,7 +4,7 @@
 
 1. Confirm the facts, headline, edition, image rights for social distribution, caption and alternative text. Check the crop especially closely for portraits, charts and images containing words.
 2. Save the draft in the editor. Under **Search & Sharing**, use **Preview social card** to inspect the JPEG, then **Download JPEG** if needed. The preview requires an admin session, sends no post and stores no derivative on the CDN. Changes require a fresh save.
-3. Use a concise title and a deck that adds context. Choose a positive **Featured** rank before publishing if the story deserves extra front-page prominence. This rank also controls distribution for platforms in featured-only mode.
+3. Use a concise title and a deck that adds context. Choose a positive **Featured** rank before publishing if the story deserves extra front-page prominence. Only featured stories with a hero photo are distributed to Instagram and Threads. Selecting a story after publication does not send it retroactively.
 4. Publish once. A connected account can send a post automatically, even if nobody opened the preview. Avoid manually posting the same story to that account. Later edits do not push another image or update existing social copy. Check corrections on both the site and the destination.
 
 The compositor crops a journal-hosted hero photo to 1080 × 1350. The GWJ mark, a contrast gradient and the measured Playfair Display headline are composited from the original assets. Extremely long titles may be shortened on the image. A missing hero skips distribution. Invalid downloads, undersized images or non-journal URLs fail closed. Use the editor to upload the photo to the journal first.
@@ -20,7 +20,7 @@ The maps use [Natural Earth](https://www.naturalearthdata.com/) public-domain la
 
 ## Link in bio
 
-Use the matching address in each Instagram profile after checking the first delivery.
+Use https://globalworldjournal.com/instagram for the English [@globalworldjournal Instagram](https://www.instagram.com/globalworldjournal/) profile. Both this account and [@globalworldjournal on Threads](https://www.threads.com/@globalworldjournal) belong to the English edition. Use the unsuffixed credentials for these accounts only. Other editions require their own profiles.
 
 | Edition | Bio URL | Environment variable suffix |
 | --- | --- | --- |
@@ -42,16 +42,15 @@ Use the suffixes above on account IDs, tokens and Threads switches. Keep secrets
 
 ### Deployment controls
 
-The app reads the variables in [the environment example](../.env.example). The shared `INSTAGRAM_FEATURED_ONLY` default is false to preserve the existing editorial selection. The shared `THREADS_FEATURED_ONLY` default is true. Both require a hero photo regardless of the setting. A change to the selection applies to new deliveries. Enabling a filter does not clear in-flight containers.
+The app reads the variables in [the environment example](../.env.example). The desk selects articles using Featured rank above zero and a hero photo. The worker checks both before sending. If either is removed before submission it discards the unfinished container. An already-submitted post must still be reconciled or withdrawn.
 
-In AWS, the standalone GWJ Terraform stack in [infra](../infra/README.md) provisions empty SecureString slots under `/gwj/` and injects them into the backend task. Review the plan and apply separately from the application rollout. Existing parameters with those names should be imported before creation. Leave `threads_editions` empty until the matching credentials and selection have been checked. Example settings for a Spanish-only Threads pilot:
+In AWS, the standalone GWJ Terraform stack in [infra](../infra/README.md) provisions empty SecureString slots under `/gwj/` and injects them into the backend task. Review the plan and apply separately from the application rollout. Existing parameters with those names should be imported before creation. Leave `threads_editions` empty until the matching credentials and selection have been checked. Example settings for a English-only Threads pilot:
 
 ```hcl
-threads_editions      = ["es"]
-threads_featured_only = true
+threads_editions = ["en"]
 ```
 
-Use `instagram_featured_only = true` to opt in across Instagram accounts. GitHub deploys code independently of Terraform and cannot write the secrets. Ensure every active task uses the new task definition after changing credentials or switches. To pause Threads, remove the relevant edition and roll out the new definition. Review in-flight jobs and withdrawals before removing access.
+GitHub deploys code independently of Terraform and cannot write the secrets. Ensure every active task uses the new task definition after changing credentials or switches. To pause Threads, remove the relevant edition and roll out the new definition. Review in-flight jobs and withdrawals before removing access.
 
 ### Delivery and recovery
 

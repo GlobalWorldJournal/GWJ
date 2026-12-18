@@ -183,13 +183,8 @@ const EnvSchema = z.object({
   INSTAGRAM_DELETE_USER_TOKEN: outOfBandSecret,
   INSTAGRAM_DELETE_USER_TOKEN_ES: outOfBandSecret,
   INSTAGRAM_DELETE_USER_TOKEN_FR: outOfBandSecret,
-  INSTAGRAM_FEATURED_ONLY: explicitOptIn.default('false'),
 
   // Independent Threads grants. Never borrow a linked Page's or another edition's token.
-  THREADS_FEATURED_ONLY: z
-    .string()
-    .default('true')
-    .transform((v) => v !== 'false'),
   THREADS_ENABLED: explicitOptIn,
   THREADS_USER_ID: outOfBandSecret,
   THREADS_ACCESS_TOKEN: outOfBandSecret,

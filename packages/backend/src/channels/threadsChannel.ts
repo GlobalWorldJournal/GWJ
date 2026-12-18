@@ -1,4 +1,10 @@
-import { articlePublicUrl, LanguageSchema, type Article, type Language } from '@gwj/shared-types';
+import {
+  isFeaturedWithPhoto,
+  articlePublicUrl,
+  LanguageSchema,
+  type Article,
+  type Language,
+} from '@gwj/shared-types';
 import { z } from 'zod';
 import type { Env } from '../env';
 import { publicCardUrl, renderArticleCard } from '../services/articleCardService';
@@ -142,6 +148,7 @@ function threadsChannel(
     name: `threads:${language}`,
     platform: 'threads',
     usesCheckpoints: true,
+    shouldPublish: isFeaturedWithPhoto,
     servesLanguage: (edition) => edition === language,
     isEnabled: () => Boolean(account),
     // Threads offers no edit of an existing image post. Never repost on an article edit.
@@ -155,8 +162,7 @@ function threadsChannel(
       if (state?.submitted) {
         return { accountId, language, mediaId: await recoverMediaId(account, state.containerId) };
       }
-      if (!pending && env.THREADS_FEATURED_ONLY !== false && !(article.featured > 0)) return;
-      if (!article.heroImage?.url) return;
+      if (!isFeaturedWithPhoto(article)) return;
       if (!checkpoint) throw new Error('Threads publishing requires a durable outbox');
       // An edited story can safely replace a container that was never submitted.
       if (!state || state.revision !== article.updatedAt) {

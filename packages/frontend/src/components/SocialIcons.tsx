@@ -7,6 +7,40 @@ interface IconProps {
   className?: string;
 }
 
+export function InstagramIcon({ className }: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.1}
+      aria-hidden="true"
+      focusable="false"
+      className={className}
+    >
+      <rect x="1.7" y="1.7" width="20.6" height="20.6" rx="6" />
+      <circle cx="12" cy="12" r="5" />
+      <circle cx="18.3" cy="5.8" r="1.4" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function ThreadsIcon({ className }: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.1}
+      aria-hidden="true"
+      focusable="false"
+      className={className}
+    >
+      <path d="M21.2 8.2C20.1 3.9 17 1.3 12 1.3c-6.1 0-9.5 3.9-9.5 10.7S5.9 22.7 12 22.7c5.4 0 8.5-2.7 8.5-6.1 0-3.2-3.1-5.2-7.7-5.2-3.3 0-5 1.3-5 3.2 0 1.7 1.5 2.9 3.6 2.9 3.1 0 4.6-2.4 4.6-6.1 0-3.4-1.4-5.1-4.1-5.1-1.7 0-3 .7-3.8 2" />
+    </svg>
+  );
+}
+
 /** Telegram's paper plane in a circle. */
 export function TelegramIcon({ className }: IconProps) {
   return (
