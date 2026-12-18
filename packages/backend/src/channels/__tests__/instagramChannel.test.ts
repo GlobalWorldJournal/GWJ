@@ -89,6 +89,13 @@ describe('instagramChannels', () => {
       ready();
       expect(await channel.checkConnection?.()).toBe('verified');
       const post = await channel.publish({ ...story, language }, context);
+      const caption = fields(1).caption;
+      expect(caption).not.toContain('https://');
+      expect(caption).toEndWith(
+        language === 'en'
+          ? '\n\nRead the full story at the link in our bio.'
+          : '\n\nLee la noticia completa en el enlace de la bio.',
+      );
       const identity = { accountId, language, unifiedLogin: true };
       expect(post).toEqual({ ...identity, mediaId: '44' });
       expect(context.checkpoint.mock.calls).toEqual([
@@ -200,13 +207,13 @@ describe('instagramChannels', () => {
     expect(fields(0)).toEqual({
       image_url: CARD,
       caption:
-        'New bridge opens\n\nThe bridge links two towns.\n\nhttps://example.test/article/bridge-opens',
+        'New bridge opens\n\nThe bridge links two towns.\n\nRead the full story at the link in our bio.',
       alt_text: 'Headline “New bridge opens”. A bridge over a river.',
     });
     expect(fields(2)).toEqual({ creation_id: '33' });
   });
 
-  it('uses Spanish copy, its own Page token, the localized URL and the photo caption if alt is blank', async () => {
+  it('uses the Spanish bio prompt, its own Page token and the photo caption if alt is blank', async () => {
     const { channel, context } = setup({}, 'es');
     ready();
     await channel.publish(
@@ -221,7 +228,7 @@ describe('instagramChannels', () => {
     );
     expect(fields(0)).toEqual({
       image_url: CARD,
-      caption: 'Abre un nuevo puente\n\nhttps://example.test/es/article/bridge-opens',
+      caption: 'Abre un nuevo puente\n\nLee la noticia completa en el enlace de la bio.',
       alt_text: 'Titular «Abre un nuevo puente». Un puente sobre un río.',
     });
     expect(graph.mock.calls[0]?.[0]).toBe(`${GRAPH}/22/media`);
@@ -249,7 +256,7 @@ describe('instagramChannels', () => {
     );
     expect(fields(0)).toEqual({
       image_url: CARD,
-      caption: 'Le nouveau pont\n\nhttps://example.test/fr/article/bridge-opens',
+      caption: 'Le nouveau pont\n\nRetrouvez l’article complet via le lien en bio.',
       alt_text: 'Titre «\u202fLe nouveau pont\u202f». Le fleuve.',
     });
     expect(graph.mock.calls[0]?.[0]).toBe(`${GRAPH}/66/media`);
@@ -258,7 +265,7 @@ describe('instagramChannels', () => {
     });
   });
 
-  it('bounds both text fields while preserving graphemes and the full link', async () => {
+  it('bounds both text fields while preserving graphemes and the entire bio prompt', async () => {
     const { channel, context } = setup();
     ready();
     await channel.publish(
@@ -272,7 +279,7 @@ describe('instagramChannels', () => {
     const fieldsSent = fields(0);
     expect(fieldsSent.caption?.length).toBeLessThanOrEqual(2200);
     expect(fieldsSent.alt_text?.length).toBeLessThanOrEqual(1000);
-    expect(fieldsSent.caption).toEndWith('📰…\n\nhttps://example.test/article/bridge-opens');
+    expect(fieldsSent.caption).toEndWith('📰…\n\nRead the full story at the link in our bio.');
     expect(fieldsSent.alt_text).toEndWith('📷…');
   });
 

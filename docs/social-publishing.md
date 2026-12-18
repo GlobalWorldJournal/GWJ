@@ -20,6 +20,8 @@ Use the [profile monogram](https://globalworldjournal.com/brand/avatar.png) for 
 
 ## Link in bio
 
+Instagram captions end with a short invitation to follow the link in the profile. In the Instagram app, open **Edit profile → Links → Add external link** and make the edition’s URL below the first link. Check that tapping it opens the matching stories. A web address typed into the bio or caption is plain text. Threads posts keep the direct article link.
+
 Use https://globalworldjournal.com/instagram for the English [@globalworldjournal Instagram](https://www.instagram.com/globalworldjournal/) profile. Both this account and [@globalworldjournal on Threads](https://www.threads.com/@globalworldjournal) belong to the English edition. Use the unsuffixed credentials for these accounts only. The Spanish edition uses [@gwj_es on Instagram](https://www.instagram.com/gwj_es/) and [@gwj_es on Threads](https://www.threads.com/@gwj_es). Keep the grants and IDs separate even when both Pages belong to the same business portfolio.
 
 | Edition | Bio URL | Environment variable suffix |
