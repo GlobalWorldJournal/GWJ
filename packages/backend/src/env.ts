@@ -173,6 +173,9 @@ const EnvSchema = z.object({
   FACEBOOK_PAGE_TOKEN_ES: outOfBandSecret,
 
   // --- Instagram distribution channels ---
+  // Direct Instagram Login takes precedence over Page grants, per edition.
+  INSTAGRAM_ACCESS_TOKEN: outOfBandSecret,
+  INSTAGRAM_ACCESS_TOKEN_ES: outOfBandSecret,
   // Dedicated Page grants let each Instagram account work independently
   // without enabling the separate Facebook publisher.
   INSTAGRAM_PAGE_TOKEN: outOfBandSecret,

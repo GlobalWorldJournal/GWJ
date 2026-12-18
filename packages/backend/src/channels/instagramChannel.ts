@@ -14,20 +14,24 @@ import {
 } from '../services/articleCardService';
 import type { UploadService } from '../services/uploadService';
 import type { PublishChannel } from './types';
-import { checkEditionProfile, INSTAGRAM_GRAPH } from './metaIdentity';
+import { checkEditionProfile, INSTAGRAM_GRAPH, INSTAGRAM_LOGIN_GRAPH } from './metaIdentity';
 
-/** Instagram API with Facebook Login, using the linked Page's token. */
-const GRAPH_API_BASE = INSTAGRAM_GRAPH;
 const INSTAGRAM_TIMEOUT_MS = 10_000;
 const CAPTION_LIMIT = 2_200;
 const ALT_TEXT_LIMIT = 1_000;
 
-type Account = { accountId: string; token: string; deleteGrant?: string };
+type Account = {
+  accountId: string;
+  token: string;
+  instagramLogin: boolean;
+  deleteGrant?: string;
+};
 type CardStore = Pick<UploadService, 'storeImage'>;
 const graphId = z.string().regex(/^[1-9]\d*$/);
 const containerSchema = z.object({
   accountId: graphId,
   language: LanguageSchema,
+  instagramLogin: z.literal(true).optional(),
   containerId: graphId,
   revision: z.string().min(1),
   submitted: z.boolean(),
@@ -48,6 +52,7 @@ function parseContainer(ref: Record<string, unknown>, account: Account, language
   if (
     !result.success ||
     result.data.accountId !== account.accountId ||
+    (result.data.instagramLogin === true) !== account.instagramLogin ||
     result.data.language !== language
   ) {
     throw new InstagramError('container', 'delivery does not match this account and edition');
@@ -114,7 +119,8 @@ async function callGraph(
     operation === 'status' ? '?fields=status_code' : operation === 'retract' ? '' : `/${operation}`;
   let response: Response;
   try {
-    response = await fetch(`${GRAPH_API_BASE}/${id}${suffix}`, {
+    const base = account.instagramLogin ? INSTAGRAM_LOGIN_GRAPH : INSTAGRAM_GRAPH;
+    response = await fetch(`${base}/${id}${suffix}`, {
       method,
       headers: { Authorization: `Bearer ${account.token}` },
       body: fields ? new URLSearchParams(fields) : undefined,
@@ -153,7 +159,12 @@ function buildInstagramChannel(
     isEnabled: () => Boolean(account),
     checkConnection:
       language === 'en' || language === 'es'
-        ? () => checkEditionProfile('instagram', account, language)
+        ? () =>
+            checkEditionProfile(
+              account?.instagramLogin ? 'instagram-login' : 'instagram',
+              account,
+              language,
+            )
         : undefined,
     async publish(article, { pending, checkpoint }) {
       if (!account || article.language !== language || article.status !== 'published') {
@@ -161,6 +172,13 @@ function buildInstagramChannel(
         return;
       }
       const { accountId } = account;
+      // Keep legacy Page references backward-compatible. A container created
+      // through one login must never be resumed on the other Graph host.
+      const identity = {
+        accountId,
+        language,
+        ...(account.instagramLogin ? { instagramLogin: true as const } : {}),
+      };
       let state = pending && parseContainer(pending, account, language);
       // A timeout may follow a successful POST. IG does not expose the published ID
       // on its container, so never replay an ambiguous request or create a second post.
@@ -192,8 +210,7 @@ function buildInstagramChannel(
           ...text,
         });
         state = {
-          accountId,
-          language,
+          ...identity,
           containerId: responseId(container, 'media'),
           revision: article.updatedAt,
           submitted: false,
@@ -220,7 +237,7 @@ function buildInstagramChannel(
       const published = await callGraph(account, 'media_publish', accountId, {
         creation_id: state.containerId,
       });
-      return { accountId, language, mediaId: responseId(published, 'media_publish') };
+      return { ...identity, mediaId: responseId(published, 'media_publish') };
     },
     async retract(ref) {
       // Existing posts recorded before checkpoints only have a mediaId.
@@ -237,6 +254,11 @@ function buildInstagramChannel(
         throw new InstagramError('retract', 'missing published ID, reconciliation required');
       }
       const mediaId = responseId({ id: ref.mediaId }, 'retract');
+      // Meta supports media deletion only via Facebook Login. Preserve the
+      // delivery for manual reconciliation even if the configured login changes.
+      if (account.instagramLogin || ref.instagramLogin !== undefined) {
+        throw new InstagramError('retract', 'Instagram Login requires manual withdrawal');
+      }
       // Facebook Login requires a User grant with instagram_manage_contents for DELETE.
       const token = account.deleteGrant;
       if (!token || /\s/.test(token) || token === account.token) {
@@ -259,30 +281,38 @@ export function instagramChannels(
     [
       'en',
       env.INSTAGRAM_ACCOUNT_ID,
-      env.INSTAGRAM_PAGE_TOKEN ?? env.FACEBOOK_PAGE_TOKEN,
+      env.INSTAGRAM_ACCESS_TOKEN ?? env.INSTAGRAM_PAGE_TOKEN ?? env.FACEBOOK_PAGE_TOKEN,
       env.INSTAGRAM_DELETE_USER_TOKEN,
+      env.INSTAGRAM_ACCESS_TOKEN !== undefined,
     ],
     [
       'es',
       env.INSTAGRAM_ACCOUNT_ID_ES,
-      env.INSTAGRAM_PAGE_TOKEN_ES ?? env.FACEBOOK_PAGE_TOKEN_ES,
+      env.INSTAGRAM_ACCESS_TOKEN_ES ?? env.INSTAGRAM_PAGE_TOKEN_ES ?? env.FACEBOOK_PAGE_TOKEN_ES,
       env.INSTAGRAM_DELETE_USER_TOKEN_ES,
+      env.INSTAGRAM_ACCESS_TOKEN_ES !== undefined,
     ],
     [
       'fr',
       env.INSTAGRAM_ACCOUNT_ID_FR,
       env.FACEBOOK_PAGE_TOKEN_FR,
       env.INSTAGRAM_DELETE_USER_TOKEN_FR,
+      false,
     ],
   ] as const;
-  return editions.map(([language, accountId, token, deleteGrant]) => {
+  return editions.map(([language, accountId, token, deleteGrant, instagramLogin]) => {
     const shared = editions.some(
       ([other, id, grant]) =>
         other !== language && id && grant && (id === accountId || grant === token),
     );
     const account =
       !shared && accountId && graphId.safeParse(accountId).success && token && !/\s/.test(token)
-        ? { accountId, token, deleteGrant }
+        ? {
+            accountId,
+            token,
+            instagramLogin,
+            deleteGrant: instagramLogin ? undefined : deleteGrant,
+          }
         : undefined;
     return buildInstagramChannel(env, language, account, upload, render);
   });

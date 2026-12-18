@@ -33,6 +33,8 @@ const AWS_KEYS = [
   'TRUST_PROXY_HOPS',
   'TELEGRAM_BOT_TOKEN',
   'TELEGRAM_CHANNEL',
+  'INSTAGRAM_ACCESS_TOKEN',
+  'INSTAGRAM_ACCESS_TOKEN_ES',
   'STRIPE_SECRET_KEY',
   'STRIPE_WEBHOOK_SECRET',
   'PUBLIC_SITE_URL',
@@ -125,6 +127,21 @@ describe('env — Telegram channel config (optional)', () => {
 });
 
 describe('env — Facebook / Instagram channel config (optional)', () => {
+  it('reads direct Instagram grants separately and ignores unconfigured slots', () => {
+    for (const placeholder of ['', '-', 'set-out-of-band']) {
+      applyEnv({
+        ...baseEnv(),
+        INSTAGRAM_ACCESS_TOKEN: 'test-en',
+        INSTAGRAM_ACCESS_TOKEN_ES: placeholder,
+      });
+      expect(loadEnv().INSTAGRAM_ACCESS_TOKEN).toBe('test-en');
+      expect(loadEnv().INSTAGRAM_ACCESS_TOKEN_ES).toBeUndefined();
+    }
+    applyEnv({ ...baseEnv(), INSTAGRAM_ACCESS_TOKEN_ES: 'test-es' });
+    expect(loadEnv().INSTAGRAM_ACCESS_TOKEN).toBeUndefined();
+    expect(loadEnv().INSTAGRAM_ACCESS_TOKEN_ES).toBe('test-es');
+  });
+
   it("reads Terraform's 'set-out-of-band' placeholder as not configured", () => {
     applyEnv({
       ...baseEnv(),

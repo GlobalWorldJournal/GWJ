@@ -15,6 +15,22 @@ beforeEach(() => {
 afterEach(() => graph.mockRestore());
 
 describe('edition account verification', () => {
+  it('binds Instagram Login to user_id and username, rejecting app-scoped IDs or ambiguities', async () => {
+    const user = { user_id: grant.accountId, username: 'GlobalWorldJournal' };
+    for (const [data, expected] of [
+      [{ data: [user] }, 'verified'],
+      [{ id: grant.accountId, username: user.username }, 'unverified'],
+      [{ ...user, id: grant.accountId, user_id: '987' }, 'wrong_account'],
+      [{ ...user, username: 'gwj_es' }, 'wrong_account'],
+      [{ data: [user, user] }, 'unverified'],
+      [{ ...user, data: [user] }, 'unverified'],
+      [{ ...user, error: { message: grant.token } }, 'unverified'],
+    ] as const) {
+      graph.mockResolvedValueOnce(Response.json(data));
+      expect(await checkEditionProfile('instagram-login', grant, 'en')).toBe(expected);
+    }
+  });
+
   it('checks the linked Instagram business account and Threads user without posting to Facebook', async () => {
     const env = {
       INSTAGRAM_ACCOUNT_ID: '123',
