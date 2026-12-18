@@ -4,6 +4,8 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { PaginatedPublicArticles, PublicArticle } from '@gwj/shared-types';
 import { LanguageProvider } from '../../lib/i18n';
+import { localeFromPath } from '../../lib/locale';
+import { LanguageSwitcher } from '../../components/LanguageSwitcher';
 
 const getArticles =
   vi.fn<
@@ -58,11 +60,20 @@ function renderAt(path: string) {
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
       <MemoryRouter initialEntries={[path]}>
-        <LanguageProvider lang="en">
+        <LanguageProvider lang={localeFromPath(path)}>
           <Routes>
             <Route path="/search" element={<Search />} />
             <Route path="/tag/:tag" element={<TagPage />} />
             <Route path="/author/:slug" element={<AuthorPage />} />
+            <Route
+              path="/es/author/:slug"
+              element={
+                <>
+                  <LanguageSwitcher />
+                  <AuthorPage />
+                </>
+              }
+            />
             <Route path="/:category" element={<Category />} />
           </Routes>
         </LanguageProvider>
@@ -97,6 +108,35 @@ describe('reader lists', () => {
       author: 'Eleanor Vance',
       sort: 'latest',
     });
+  });
+
+  it('follows a legacy Spanish profile without requesting the old byline', async () => {
+    getArticles.mockResolvedValue(page([], 1, 1));
+    const view = renderAt('/es/author/eleanor-vance?ref=desk#bio');
+    expect(await screen.findByRole('heading', { name: 'Inés Valcárcel' })).toBeInTheDocument();
+    expect(getArticles).toHaveBeenCalledTimes(1);
+    expect(getArticles.mock.calls[0]?.[0]).toMatchObject({
+      author: 'Inés Valcárcel',
+      language: 'es',
+      sort: 'latest',
+    });
+    expect(screen.getByText(/Inés Valcárcel cubre Mercados y Negocios/)).toBeInTheDocument();
+    expect(screen.getByText('IV')).toHaveAttribute('aria-hidden', 'true');
+    expect(view.container.querySelector('header img')).toBeNull();
+    expect(screen.getByRole('link', { name: 'English' })).toHaveAttribute(
+      'href',
+      '/author/eleanor-vance?ref=desk#bio',
+    );
+    expect(screen.getByRole('link', { name: 'Français' })).toHaveAttribute(
+      'href',
+      '/fr/author/eleanor-vance?ref=desk#bio',
+    );
+    expect(document.head.querySelector('link[rel="canonical"]')?.getAttribute('href')).toMatch(
+      /\/es\/author\/ines-valcarcel$/,
+    );
+    expect(document.head.querySelector('link[hreflang="en"]')?.getAttribute('href')).toMatch(
+      /\/author\/eleanor-vance$/,
+    );
   });
 
   it('an unknown writer is reported, not an empty page', () => {

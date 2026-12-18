@@ -1,6 +1,8 @@
-import { and, count, desc, eq, gt, lte, ne, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, gt, inArray, lte, ne, sql, type SQL } from 'drizzle-orm';
 import {
   SUPPORTED_LANGUAGES,
+  authorForEdition,
+  authorNamesForEdition,
   type Article,
   type HeroImage,
   type Language,
@@ -168,7 +170,10 @@ export interface ArticleFilter {
   category?: Article['category'];
   language?: Article['language'];
   featuredOnly?: boolean;
+  /** Exact stored author, including for federated writer outboxes. */
   author?: string;
+  /** Public profile filters include historical aliases in the requested edition. */
+  byline?: string;
   /** Articles carrying this exact tag. */
   tag?: string;
   /** Newest first instead of the editorial (featured) order. */
@@ -236,6 +241,18 @@ export async function listArticles(
   return { rows, total };
 }
 
+// Apply aliases before both pagination and counting. With no edition
+// selected, a lookup is by visible name across all editions. A historical
+// profile link in a specific edition can use either spelling of its byline.
+function matchesByline(name: string, language?: Language) {
+  if (language) return inArray(articles.author, authorNamesForEdition(name, language));
+  const names = authorNamesForEdition(name, 'es');
+  if (names.length === 1) return eq(articles.author, name);
+  return authorForEdition(name, 'es') === name
+    ? and(eq(articles.language, 'es'), inArray(articles.author, names))
+    : and(ne(articles.language, 'es'), eq(articles.author, name));
+}
+
 /**
  * A listing's WHERE and its complete ORDER BY (ending on the `id` tie-break),
  * or null when the search can match nothing. Shared by {@link listArticles} and
@@ -250,6 +267,10 @@ export function listingQuery(
   if (filter.language) conditions.push(eq(articles.language, filter.language));
   if (filter.featuredOnly) conditions.push(gt(articles.featured, 0));
   if (filter.author !== undefined) conditions.push(eq(articles.author, filter.author));
+  if (filter.byline !== undefined) {
+    const byline = matchesByline(filter.byline, filter.language);
+    if (byline) conditions.push(byline);
+  }
   if (filter.tag !== undefined)
     conditions.push(sql`${articles.tags} @> array[${filter.tag}]::text[]`);
 

@@ -3,6 +3,12 @@
 // Request/Response so cross-realm AbortSignal checks behave like the real
 // Cloudflare runtime (jsdom's Request rejects a foreign signal).
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import {
+  authorSlug,
+  localePrefix,
+  SUPPORTED_LANGUAGES,
+  writersForEdition,
+} from '@gwj/shared-types';
 // The SEO worker (src/worker, bundled to dist/_worker.js); we import its module
 // default and drive its fetch() to verify path-based locale parsing.
 import worker from '../../worker';
@@ -472,7 +478,16 @@ describe('worker locale parsing', () => {
   it('the pages sitemap lists every edition home, section and roster writer', async () => {
     const xml = await (await get('/sitemap-pages.xml')).text();
     expect(xml).toContain(`<loc>${SITE}/es/world</loc>`);
-    expect(xml).toContain(`<loc>${SITE}/fr/author/eleanor-vance</loc>`);
+    for (const language of SUPPORTED_LANGUAGES) {
+      const prefix = localePrefix(language);
+      for (const writer of writersForEdition(language)) {
+        const path = prefix + '/author/' + authorSlug(writer.name);
+        expect(xml).toContain('<loc>' + SITE + path + '</loc>');
+      }
+    }
+    expect(xml).not.toContain('/es/author/eleanor-vance');
+    expect(xml).not.toContain('/fr/author/ines-valcarcel');
+    expect(xml).not.toContain(SITE + '/author/ines-valcarcel');
     expect(xml).toContain(`<loc>${SITE}/es/corrections</loc>`);
     expect(xml).toContain(`<loc>${SITE}/fr/newsletters</loc>`);
     expect(xml).not.toContain('newsletter/confirm');
@@ -598,6 +613,35 @@ describe('worker locale parsing', () => {
     expect(await (await get('/fr/author/eleanor-vance')).text()).toContain(
       '<title>Eleanor Vance, Correspondant senior marchés — The Global World Journal</title>',
     );
+  });
+
+  it('redirects old author links once and preserves the query string', async () => {
+    for (const [incoming, path] of [
+      ['/es/author/eleanor-vance', '/es/author/ines-valcarcel'],
+      ['/author/ines-valcarcel', '/author/eleanor-vance'],
+      ['/fr/author/ines-valcarcel', '/fr/author/eleanor-vance'],
+    ] as const) {
+      const response = await get(incoming + '?ref=newsletter');
+      expect(response.status).toBe(301);
+      expect(response.headers.get('location')).toBe(SITE + path + '?ref=newsletter');
+      expect((await get(path)).status).toBe(200);
+    }
+    expect((await get('/es/author/lucia-ferrer')).status).toBe(200);
+  });
+
+  it('keeps canonical and alternate profile URLs aligned in both directions', async () => {
+    const es = '/es/author/ines-valcarcel';
+    const en = '/author/eleanor-vance';
+    const fr = '/fr/author/eleanor-vance';
+    for (const path of [en, es, fr]) {
+      const html = await (await get(path)).text();
+      expect(html).toContain('<link rel="canonical" href="' + SITE + path + '"');
+      for (const [language, target] of Object.entries({ en, es, fr, 'x-default': en })) {
+        expect(html).toContain('hreflang="' + language + '" href="' + SITE + target + '"');
+      }
+      if (path === es)
+        expect(html).toContain('<title>Inés Valcárcel, Corresponsal sénior de mercados');
+    }
   });
 
   it('home, search, tag and footer pages carry the edition title and description', async () => {

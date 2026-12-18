@@ -1,6 +1,7 @@
 import {
   authorSlug,
   fediUsername,
+  localePrefix,
   writerAvatarPath,
   DEFAULT_EDITION_USERNAMES,
   SUPPORTED_LANGUAGES,
@@ -148,7 +149,7 @@ function buildEditionIdentity(domain: string, language: Language, username: stri
   });
 }
 
-/** Build one writer actor's identity. The avatar lives on the CDN. */
+/** Build one writer actor’s identity. New edition writers use the brand icon. */
 function buildWriterIdentity(domain: string, cdnBaseUrl: string, writer: Writer): ActorIdentity {
   const origin = `https://${domain}`;
   const beats = writer.beats.join(', ');
@@ -160,8 +161,10 @@ function buildWriterIdentity(domain: string, cdnBaseUrl: string, writer: Writer)
     name: writer.name,
     summary: `${writer.title} · ${beats}`,
     // Keep the existing HYPHENATED web slug for the public author page URL.
-    url: `${origin}/author/${authorSlug(writer.name)}`,
-    iconUrl: cdnUrl(cdnBaseUrl, writerAvatarPath(writer.name)),
+    url: `${origin}${writer.edition ? localePrefix(writer.edition) : ''}/author/${authorSlug(writer.name)}`,
+    iconUrl: writer.edition
+      ? `${origin}/brand/avatar.png`
+      : cdnUrl(cdnBaseUrl, writerAvatarPath(writer.name)),
     authorName: writer.name,
   });
 }

@@ -181,6 +181,60 @@ describe('GWJ MCP tools', () => {
     expect(expected.beats).toContain(category);
   });
 
+  it('lists only the requested edition and uses its bylines for automatically written stories', async () => {
+    const client = mockClient();
+    client.createArticle.mockResolvedValue(sampleArticle());
+    mcpClient = await connect(client);
+    for (const language of ['en', 'es', 'fr'] as const) {
+      const response = await mcpClient.callTool({ name: 'list_writers', arguments: { language } });
+      const content = response.content as Array<{ text: string }>;
+      const writers = JSON.parse(content[0]?.text ?? '[]') as {
+        name: string;
+        authorSlug: string;
+      }[];
+      expect(writers).toHaveLength(18);
+      expect(writers.some((w) => w.authorSlug === 'alvaro-cifuentes')).toBe(language === 'es');
+      expect(writers.some((w) => w.name === 'Nathan Cole')).toBe(language !== 'es');
+      const title = 'Una nueva jornada en el Parlamento';
+      await mcpClient.callTool({
+        name: 'create_article',
+        arguments: {
+          language,
+          title,
+          body: 'El pleno ha concluido.',
+          category: 'Politics',
+          draft: true,
+        },
+      });
+      const assigned = client.createArticle.mock.calls.at(-1)?.[0].author;
+      expect(assigned).toBe(pickWriter('Politics', title, language).name);
+      expect(writers.some((w) => w.name === assigned)).toBe(true);
+    }
+  });
+
+  it('maps prior Spanish staff names while preserving a guest author', async () => {
+    const client = mockClient();
+    client.createArticle.mockResolvedValue(sampleArticle());
+    mcpClient = await connect(client);
+    for (const [name, expected] of [
+      ['Nathan Cole', 'Álvaro Cifuentes'],
+      ['Autora invitada', 'Autora invitada'],
+    ]) {
+      await mcpClient.callTool({
+        name: 'create_article',
+        arguments: {
+          language: 'es',
+          title: 'El pleno de la Cámara',
+          body: 'El pleno ha concluido.',
+          category: 'Politics',
+          author: name,
+          draft: true,
+        },
+      });
+      expect(client.createArticle.mock.calls.at(-1)?.[0].author).toBe(expected);
+    }
+  });
+
   it('rejects create_article with an invalid category and never calls the client', async () => {
     const client = mockClient();
     mcpClient = await connect(client);

@@ -56,3 +56,49 @@ describe('writer lookups', () => {
     expect(fediUsername('Eleanor Vance')).toBe('eleanorvance');
   });
 });
+
+import { CATEGORIES } from '../category';
+import {
+  writersForEdition,
+  authorForEdition,
+  authorNamesForEdition,
+  writersForCategory,
+  pickWriter,
+  findWriterBySlug,
+} from '../writers';
+describe('edition pen names', () => {
+  it('retains the international staff, categories and rotation, including the default edition', () => {
+    const international = writersForEdition('en');
+    expect(international).toHaveLength(18);
+    expect(writersForEdition('fr')).toEqual(international);
+    const spain = writersForEdition('es');
+    expect(spain.length).toBe(international.length);
+    expect(new Set(spain.map((w) => w.name)).size).toBe(spain.length);
+    for (const beat of CATEGORIES) {
+      expect(writersForCategory(beat, 'es').length).toBeGreaterThan(1);
+      for (const seed of ['', 'Resumen de mercados', 'La reunión de los ministros de la UE']) {
+        const current = pickWriter(beat, seed);
+        expect(pickWriter(beat, seed, 'fr')).toEqual(current);
+        expect(pickWriter(beat, seed, 'es').name).toBe(authorForEdition(current.name, 'es'));
+        expect(pickWriter(beat, seed, 'es').beats).toEqual(current.beats);
+      }
+    }
+  });
+  it('keeps archive mappings stable, known, reversible and idempotent', () => {
+    for (const { name } of writersForEdition('en')) {
+      const spanish = authorForEdition(name, 'es');
+      expect(authorForEdition(spanish, 'en')).toBe(name);
+      expect(authorForEdition(spanish, 'es')).toBe(spanish);
+      expect(authorNamesForEdition(name, 'es')).toEqual(authorNamesForEdition(spanish, 'es'));
+      expect(findWriterBySlug(authorSlug(spanish))?.name).toBe(spanish);
+      expect(writersForEdition('es').some((w) => w.name === spanish)).toBe(true);
+    }
+    expect(authorNamesForEdition('Álvaro Cifuentes', 'es')).toEqual([
+      'Álvaro Cifuentes',
+      'Nathan Cole',
+    ]);
+    expect(authorNamesForEdition('Lucía Ferrer', 'es')).toEqual(['Lucía Ferrer']);
+    expect(authorNamesForEdition('María de la Fuente', 'es')).toEqual(['María de la Fuente']);
+    expect(authorForEdition('Agencias', 'es')).toBe('Agencias');
+  });
+});

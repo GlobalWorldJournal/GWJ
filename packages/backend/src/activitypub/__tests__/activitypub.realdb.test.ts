@@ -2,11 +2,18 @@ import { generateKeyPairSync } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'bun:test';
 import request from 'supertest';
 import type { Express } from 'express';
-import { CATEGORIES, type Article, type ArticleInput } from '@gwj/shared-types';
+import {
+  CATEGORIES,
+  SUPPORTED_LANGUAGES,
+  WRITERS,
+  type Article,
+  type ArticleInput,
+} from '@gwj/shared-types';
 import { loadEnv, resetEnvCache, type Env } from '../../env';
 import { buildApp, type BuiltApp } from '../../app';
 import { and, count, eq, type SQL } from 'drizzle-orm';
 import { getDb } from '../../db/client';
+import { articles } from '../../db/schema/articles';
 import { followers } from '../../db/schema/followers';
 import { useTestDatabase, type TestDatabase } from '../../test/postgres';
 import { articleService } from '../../services/articleService';
@@ -28,6 +35,7 @@ const NEWS = 'news'; // en edition (Service)
 const NOTICIAS = 'noticias'; // es edition (Service)
 const WRITER_USERNAME = 'eleanorvance'; // writer actor (Person)
 const WRITER_NAME = 'Eleanor Vance';
+const ES_WRITER = 'inesvalcarcel';
 const newsId = `${ORIGIN}/users/${NEWS}`;
 const noticiasId = `${ORIGIN}/users/${NOTICIAS}`;
 const writerId = `${ORIGIN}/users/${WRITER_USERNAME}`;
@@ -46,6 +54,7 @@ const keyPairs: Record<string, ActorKeyPair> = {
   [NEWS]: localKeyPair(),
   [NOTICIAS]: localKeyPair(),
   [WRITER_USERNAME]: localKeyPair(),
+  [ES_WRITER]: localKeyPair(),
 };
 
 // A "remote follower" actor (mastodon-like) that signs its Follow.
@@ -231,14 +240,14 @@ describe('ActivityPub NodeInfo (multi-actor)', () => {
     expect(res.body.links[0].href).toBe(`${ORIGIN}/nodeinfo/2.1`);
   });
 
-  it('2.1 reports gwj, 21 users (3 editions + 18 writers), published count', async () => {
+  it('2.1 reports gwj, each edition and writer exactly once, and the published count', async () => {
     await seedPublished({ title: 'Story One' });
     await seedPublished({ title: 'Story Two' });
     const res = await request(app).get('/nodeinfo/2.1');
     expect(res.status).toBe(200);
     expect(res.body.software.name).toBe('gwj');
     expect(res.body.openRegistrations).toBe(false);
-    expect(res.body.usage.users.total).toBe(21);
+    expect(res.body.usage.users.total).toBe(SUPPORTED_LANGUAGES.length + WRITERS.length);
     expect(res.body.usage.localPosts).toBe(2);
   });
 });
@@ -297,6 +306,17 @@ describe('ActivityPub Actor — edition vs writer', () => {
     expect(res.body.publicKey.id).toBe(`${writerId}#main-key`);
   });
 
+  it('uses a separate Spanish profile and the brand icon for a writer without a portrait', async () => {
+    const actor = await request(app)
+      .get(`/users/${ES_WRITER}`)
+      .set('accept', ACTIVITY_JSON())
+      .expect(200);
+    expect(actor.body.name).toBe('Inés Valcárcel');
+    expect(actor.body.url).toBe(`${ORIGIN}/es/author/ines-valcarcel`);
+    expect(actor.body.icon.url).toBe(`${ORIGIN}/brand/avatar.png`);
+    expect(actor.body.publicKey.id).toBe(`${ORIGIN}/users/${ES_WRITER}#main-key`);
+  });
+
   it('redirects a browser to the actor public page (writer → author page)', async () => {
     const res = await request(app).get(`/users/${WRITER_USERNAME}`).set('accept', 'text/html');
     expect(res.status).toBe(302);
@@ -330,6 +350,29 @@ describe('ActivityPub Outbox — filtered by language / author', () => {
       .get(`/users/${NOTICIAS}/outbox?page=1`)
       .set('accept', ACTIVITY_JSON());
     expect(esPage.body.orderedItems[0].object.content).toContain('<strong>Spanish Story</strong>');
+  });
+
+  it('keeps archive and new writer outboxes separate despite a shared public byline', async () => {
+    const old = await seedPublished({ title: 'Archivo', language: 'en', author: WRITER_NAME });
+    // A row that already federated under the international identity.
+    await getDb().update(articles).set({ language: 'es' }).where(eq(articles.id, old.id));
+    await seedPublished({ title: 'Nuevo informe', language: 'es', author: WRITER_NAME });
+    for (const [user, title] of [
+      [WRITER_USERNAME, 'Archivo'],
+      [ES_WRITER, 'Nuevo informe'],
+    ] as const) {
+      const path = `/users/${user}/outbox`;
+      const head = await request(app).get(path).set('accept', ACTIVITY_JSON()).expect(200);
+      expect(head.body.totalItems).toBe(1);
+      const page = await request(app)
+        .get(path + '?page=1')
+        .set('accept', ACTIVITY_JSON())
+        .expect(200);
+      expect(page.body.orderedItems).toHaveLength(1);
+      const note = page.body.orderedItems[0].object;
+      expect(note.content).toContain(`<strong>${title}</strong>`);
+      expect(note.attributedTo).toBe(`${ORIGIN}/users/${user}`);
+    }
   });
 
   it('writer outbox filters by author and attributes the Note to the writer', async () => {

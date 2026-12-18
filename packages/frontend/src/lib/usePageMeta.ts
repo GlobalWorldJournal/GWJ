@@ -22,6 +22,7 @@ import {
 } from '../worker/seo';
 import { useLang } from './i18n';
 import { stripLocale } from './locale';
+import { profilePathForEdition } from './authorProfiles';
 import { SITE_NAME, type PageMeta } from './pageMeta';
 
 const CANONICAL = 'link[rel="canonical"]';
@@ -81,7 +82,9 @@ function alternateLinks(
       }
     }
   } else {
-    for (const code of SUPPORTED_LANGUAGES) urls.set(code, editionUrl(site, code, path));
+    for (const code of SUPPORTED_LANGUAGES) {
+      urls.set(code, editionUrl(site, code, profilePathForEdition(path, code)));
+    }
   }
   urls.set('x-default', urls.get(DEFAULT_LANGUAGE) ?? url);
   return Array.from(urls, ([hreflang, href]) =>

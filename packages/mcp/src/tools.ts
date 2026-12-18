@@ -8,7 +8,9 @@ import {
   TakedownListQuerySchema,
   LANGUAGE_NAMES,
   SUPPORTED_LANGUAGES,
-  WRITERS,
+  writersForEdition,
+  authorForEdition,
+  LanguageSchema,
   authorSlug,
   pickWriter,
 } from '@gwj/shared-types';
@@ -90,7 +92,7 @@ const CreateArticleShape = {
     .string()
     .min(1)
     .optional()
-    .describe('Byline; auto-assigned from the writer roster by category when omitted'),
+    .describe('Byline; auto-assigned from the writer roster by edition and category when omitted'),
   draft: z
     .boolean()
     .optional()
@@ -147,12 +149,14 @@ export function registerTools(server: McpServer, client: GwjClient): McpServer {
     'create_article',
     {
       description:
-        'Create and PUBLISH a new article immediately (pass draft:true to hold it back, or scheduledAt to publish it automatically at that time). Cover one coherent story. Check for duplicates, verify and attribute sources, and confirm image permissions before publishing. Localize the headline, deck, alt text and SEO fields for the edition. When author is omitted, a roster byline is assigned by category. Returns the article.',
+        'Create and PUBLISH a new article immediately (pass draft:true to hold it back, or scheduledAt to publish it automatically at that time). Cover one coherent story. Check for duplicates, verify and attribute sources, and confirm image permissions before publishing. Localize the headline, deck, alt text and SEO fields for the edition. When author is omitted, a roster byline is assigned by edition and category. Returns the article.',
       inputSchema: CreateArticleShape,
     },
     (args) => {
       const { draft, ...rest } = args;
-      const author = rest.author ?? pickWriter(rest.category, rest.title).name;
+      const author = rest.author
+        ? authorForEdition(rest.author, rest.language ?? 'en')
+        : pickWriter(rest.category, rest.title, rest.language).name;
       // One request creates the article directly in its final state: a failure
       // can never leave an orphan draft that a retry would then duplicate.
       // A scheduled story waits as a draft until its time comes.
@@ -316,12 +320,13 @@ export function registerTools(server: McpServer, client: GwjClient): McpServer {
     'list_writers',
     {
       description:
-        "List The Global World Journal's staff writers (the byline roster). Each writer covers one or more sections (`beats`). When writing a story, choose a writer whose beats include the story's category and pass that name as the article's `author`. Returns name, beats, title and authorSlug (the /author/<slug> profile page).",
+        "List The Global World Journal's byline roster for one edition. Defaults to English. Each writer covers one or more sections (`beats`). When writing a story, choose a writer whose beats include the story's category and pass that name as the article's `author`. Returns name, beats, title and authorSlug (the /author/<slug> profile page).",
+      inputSchema: { language: LanguageSchema.optional().describe('Edition of the article') },
     },
-    () =>
+    ({ language }) =>
       guard(async () =>
         jsonResult(
-          WRITERS.map((w) => ({
+          writersForEdition(language ?? 'en').map((w) => ({
             name: w.name,
             beats: w.beats,
             title: w.title,

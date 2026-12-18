@@ -14,19 +14,19 @@ import {
   CATEGORIES,
   categorySlug,
   DEFAULT_LANGUAGE,
-  findWriterBySlug,
   isLanguage,
   localePrefix,
   PaginatedPublicArticlesSchema,
   PublicArticleSchema,
   SUPPORTED_LANGUAGES,
-  WRITERS,
+  writersForEdition,
   type Category,
   type Language,
   type PaginatedPublicArticles,
   type PublicArticle,
 } from '@gwj/shared-types';
 import { categoryLabel, translate } from '../lib/dictionary';
+import { profilePathForEdition, profileWriter } from '../lib/authorProfiles';
 import { articlesForEdition } from '../lib/readerEdition';
 import { articleDataScript } from '../lib/serverData';
 import { API_CACHE_TTL_SECONDS, fetchJson, type ApiResult } from './edgeCache';
@@ -106,13 +106,12 @@ function splitLang(pathname: string): { lang: Language; rest: string } {
  * edition-relative path (e.g. '/', '/world', '/author/jane', '/search').
  */
 function indexHreflangLinks(siteUrl: string, relPath: string): string {
+  const alternate = (lang: Language) =>
+    escapeHtml(editionUrl(siteUrl, lang, profilePathForEdition(relPath, lang)));
   const links = SUPPORTED_LANGUAGES.map(
-    (lang) =>
-      `<link rel="alternate" hreflang="${lang}" href="${escapeHtml(editionUrl(siteUrl, lang, relPath))}" />`,
+    (lang) => `<link rel="alternate" hreflang="${lang}" href="${alternate(lang)}" />`,
   );
-  links.push(
-    `<link rel="alternate" hreflang="x-default" href="${escapeHtml(editionUrl(siteUrl, DEFAULT_LANGUAGE, relPath))}" />`,
-  );
+  links.push(`<link rel="alternate" hreflang="x-default" href="${alternate(DEFAULT_LANGUAGE)}" />`);
   return links.join('\n    ');
 }
 
@@ -469,8 +468,14 @@ function handleCategory(
 }
 
 function handleAuthor(env: Env, request: Request, config: Config, slug: string, lang: Language) {
-  const writer = findWriterBySlug(slug);
+  const writer = profileWriter(slug, lang);
   if (!writer) return readerError(env, request, config, lang, 404);
+  const canonical = authorSlug(writer.name);
+  if (canonical !== slug) {
+    return redirect(
+      editionUrl(config.siteUrl, lang, '/author/' + canonical) + new URL(request.url).search,
+    );
+  }
   return renderIndexPage(
     env,
     request,
@@ -615,7 +620,7 @@ function handleSitemapPages(config: Config): Response {
     }
     for (const slug of CATEGORY_SLUGS)
       urls.push({ loc: editionUrl(config.siteUrl, lang, `/${slug}`) });
-    for (const writer of WRITERS) {
+    for (const writer of writersForEdition(lang)) {
       urls.push({ loc: editionUrl(config.siteUrl, lang, `/author/${authorSlug(writer.name)}`) });
     }
   }

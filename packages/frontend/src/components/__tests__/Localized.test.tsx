@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -13,13 +13,14 @@ import { WhatsNews } from '../WhatsNews';
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllEnvs();
   document.title = '';
 });
 
 function renderIn(lang: Language, children: React.ReactNode) {
   return render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[lang === 'en' ? '/' : '/' + lang]}>
         <LanguageProvider lang={lang}>{children}</LanguageProvider>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -62,6 +63,27 @@ describe('reader chrome that used to be English-only', () => {
     fireEvent.mouseEnter(screen.getByRole('link', { name: 'Tecnología' }).closest('li') as Element);
     expect(screen.getByRole('link', { name: 'Inteligencia artificial' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Artificial Intelligence' })).toBeNull();
+  });
+
+  it('uses initials instead of requesting a missing portrait for Spanish pen names', () => {
+    vi.stubEnv('VITE_CDN_BASE_URL', 'https://cdn.example.test');
+    const view = renderIn('es', <Byline author="Inés Valcárcel" showPortrait />);
+    expect(screen.getByRole('link', { name: 'Por Inés Valcárcel' })).toHaveAttribute(
+      'href',
+      '/es/author/ines-valcarcel',
+    );
+    expect(screen.getByText('IV')).toHaveAttribute('aria-hidden', 'true');
+    expect(view.container.querySelector('img')).toBeNull();
+  });
+
+  it('keeps the existing portrait and job title for a shared writer', () => {
+    vi.stubEnv('VITE_CDN_BASE_URL', 'https://cdn.example.test');
+    const view = renderIn('es', <Byline author="Lucía Ferrer" showPortrait />);
+    expect(view.container.querySelector('img')).toHaveAttribute(
+      'src',
+      'https://cdn.example.test/writers/luciaferrer.png',
+    );
+    expect(screen.getByText(/Periodista de justicia y políticas públicas/)).toBeInTheDocument();
   });
 
   it('a byline gives the writer’s job title in the edition language', () => {

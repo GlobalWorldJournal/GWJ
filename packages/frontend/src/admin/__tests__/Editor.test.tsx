@@ -235,6 +235,49 @@ describe('Editor workflow', () => {
     expect(select.tagName).toBe('SELECT');
   });
 
+  it('changes the byline and the available writers when the edition changes', async () => {
+    getAdminArticle.mockResolvedValueOnce(article());
+    renderEditor();
+    const author = await screen.findByDisplayValue('Sofia Marchetti — World, Politics');
+    const language = screen.getByDisplayValue('English');
+    expect(within(author).queryByText(/Marina Ledesma/)).toBeNull();
+    fireEvent.change(language, { target: { value: 'es' } });
+    expect(author).toHaveValue('Marina Ledesma');
+    expect(within(author).queryByText(/Sofia Marchetti/)).toBeNull();
+    expect(within(author).getAllByText(/Lucía Ferrer/)).toHaveLength(1);
+    fireEvent.change(language, { target: { value: 'fr' } });
+    expect(author).toHaveValue('Sofia Marchetti');
+    expect(within(author).queryByText(/Marina Ledesma/)).toBeNull();
+  });
+
+  it('opens an old Spanish draft with its public byline and saves the selected Spanish name', async () => {
+    const draft = article({
+      language: 'es',
+      status: 'draft',
+      publishedAt: null,
+      firstPublishedAt: null,
+    });
+    getAdminArticle.mockResolvedValueOnce(draft);
+    updateArticle.mockResolvedValueOnce({ ...draft, author: 'Inés Valcárcel' });
+    renderEditor();
+    const author = await screen.findByDisplayValue('Marina Ledesma — World, Politics');
+    fireEvent.change(author, { target: { value: 'Inés Valcárcel' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Draft' }));
+    await waitFor(() => expect(updateArticle).toHaveBeenCalledTimes(1));
+    expect(updateArticle.mock.calls[0]?.[2]).toMatchObject({
+      language: 'es',
+      author: 'Inés Valcárcel',
+    });
+  });
+
+  it('keeps an independent contributor outside either roster when switching editions', async () => {
+    getAdminArticle.mockResolvedValueOnce(article({ author: 'Guest contributor' }));
+    renderEditor();
+    const author = await screen.findByDisplayValue('Guest contributor');
+    fireEvent.change(screen.getByDisplayValue('English'), { target: { value: 'es' } });
+    expect(author).toHaveValue('Guest contributor');
+  });
+
   it('sends a draft\u2019s schedule as an ISO instant', async () => {
     getAdminArticle.mockResolvedValueOnce(
       article({ status: 'draft', publishedAt: null, firstPublishedAt: null }),

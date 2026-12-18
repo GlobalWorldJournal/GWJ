@@ -520,7 +520,7 @@ const WRITER_TITLES: Record<string, Record<Exclude<Language, 'en'>, string>> = {
     fr: 'Reporter politique nationale',
   },
   'Legal & Policy Reporter': {
-    es: 'Reportero de justicia y políticas públicas',
+    es: 'Periodista de justicia y políticas públicas',
     fr: 'Reporter justice et politiques publiques',
   },
   Columnist: { es: 'Columnista', fr: 'Chroniqueur' },
@@ -535,6 +535,11 @@ const WRITER_TITLES: Record<string, Record<Exclude<Language, 'en'>, string>> = {
   'Features Correspondent': { es: 'Corresponsal de reportajes', fr: 'Correspondant reportages' },
   'Economics Correspondent': { es: 'Corresponsal de economía', fr: 'Correspondant économique' },
 };
+
+export function writerBeats(beats: readonly Category[], lang: Language): string {
+  const sections = beats.map((beat) => categoryLabel(beat, lang));
+  return lang === 'es' ? new Intl.ListFormat('es').format(sections) : sections.join(', ');
+}
 
 /** A roster writer's job title in the edition's language (English is the roster's own). */
 export function writerTitle(englishTitle: string, lang: Language): string {

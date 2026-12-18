@@ -45,6 +45,83 @@ afterAll(async () => {
   await testDb.drop();
 });
 
+describe('edition bylines', () => {
+  const author = 'Eleanor Vance';
+  const byline = 'Inés Valcárcel';
+  const published = (title: string, language: ArticleInput['language'], name = author) =>
+    articleService.create(baseInput({ title, language, author: name, status: 'published' }));
+
+  it('joins historical and new Spanish bylines before counting, searching or paging public results', async () => {
+    const archived = await published('Bolsas europeas', 'es');
+    // Simulate the stored author before the roster was split by edition.
+    await getDb().update(articles).set({ author }).where(eq(articles.id, archived.id));
+    const current = await published('Bolsas asiáticas', 'es');
+    expect(current.author).toBe(byline);
+    await articleService.create(baseInput({ title: 'Bolsas del jueves', language: 'es', author }));
+    const en = await published('Markets', 'en');
+    const fr = await published('Marchés', 'fr');
+    const outside = await published('Bolsas americanas', 'es', 'Firma invitada');
+    expect(outside.author).toBe('Firma invitada');
+    for (const name of [author, byline]) {
+      const first = await articleService.list(
+        baseQuery({ author: name, language: 'es', limit: 1 }),
+      );
+      const second = await articleService.list(
+        baseQuery({ author: name, language: 'es', limit: 1, page: 2 }),
+      );
+      expect(first.pagination).toMatchObject({ total: 2, totalPages: 2 });
+      const all = [...first.data, ...second.data];
+      expect(all.map((a) => a.author)).toEqual([byline, byline]);
+      expect(all.map((a) => a.id).sort()).toEqual([archived.id, current.id].sort());
+      const found = await articleService.search(
+        'bolsas',
+        baseQuery({ author: name, language: 'es' }),
+      );
+      expect(found.pagination.total).toBe(2);
+      expect(found.data.map((a) => a.author)).toEqual([byline, byline]);
+    }
+    const es = await articleService.list(baseQuery({ author: byline }));
+    const international = await articleService.list(baseQuery({ author }));
+    expect(es.data.map((a) => a.id).sort()).toEqual([archived.id, current.id].sort());
+    expect(international.data.map((a) => a.id).sort()).toEqual([en.id, fr.id].sort());
+    expect(international.data.map((a) => a.author)).toEqual([author, author]);
+    expect((await articleService.getBySlug(archived.slug)).author).toBe(byline);
+    await articleService.recordView(archived.id);
+    const popular = await articleService.popular({ days: 1, limit: 10, language: 'es' });
+    expect(popular.map((a) => a.author)).toEqual([byline]);
+    expect((await articleService.getById(archived.id)).author).toBe(author);
+    expect((await articleService.getBySlug(outside.slug)).author).toBe(outside.author);
+  });
+
+  it('retains the original stored actor on a round trip through the editor and an article correction', async () => {
+    const legacy = await published('Mercados de hoy', 'es');
+    await getDb().update(articles).set({ author }).where(eq(articles.id, legacy.id));
+    const saved = await articleService.update(legacy.id, { author: byline });
+    expect(saved.author).toBe(author);
+    expect(await articleService.listRevisions(legacy.id)).toHaveLength(0);
+    const corrected = await articleService.update(legacy.id, {
+      author: byline,
+      deck: 'Nuevo balance',
+    });
+    expect(corrected.author).toBe(author);
+    expect((await articleService.getBySlug(legacy.slug)).author).toBe(byline);
+    expect((await articleService.update(legacy.id, { author: 'Firma invitada' })).author).toBe(
+      'Firma invitada',
+    );
+  });
+
+  it('uses the edition identity on first publication, including existing drafts', async () => {
+    const draft = await articleService.create(baseInput({ language: 'es', author }));
+    await getDb().update(articles).set({ author }).where(eq(articles.id, draft.id));
+    expect((await articleService.publish(draft.id)).author).toBe(byline);
+    const moved = await articleService.create(baseInput({ language: 'en', author }));
+    expect((await articleService.update(moved.id, { language: 'es' })).author).toBe(byline);
+    expect((await articleService.update(moved.id, { language: 'fr' })).author).toBe(author);
+    const shared = await published('Mercados locales', 'es', 'Lucía Ferrer');
+    expect(shared.author).toBe('Lucía Ferrer');
+  });
+});
+
 describe('articleService', () => {
   it('generates a slug from the title', async () => {
     const article = await articleService.create(baseInput());

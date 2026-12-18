@@ -1,3 +1,4 @@
+import type { Language } from './language';
 import type { Category } from './category';
 import { slugify } from './article';
 
@@ -8,6 +9,8 @@ import { slugify } from './article';
  * agent picks a writer whose beats include the story's section.
  */
 export interface Writer {
+  /** Spanish-only pen names use initials instead of a shared portrait. */
+  edition?: 'es';
   name: string;
   /** Sections this writer covers (one or more). */
   beats: readonly Category[];
@@ -16,7 +19,7 @@ export interface Writer {
 }
 
 /** The byline roster. Typed non-empty, so a fallback writer always exists. */
-export const WRITERS: readonly [Writer, ...Writer[]] = [
+const international = [
   { name: 'Eleanor Vance', beats: ['Markets', 'Business'], title: 'Senior Markets Correspondent' },
   { name: 'Ji-ho Park', beats: ['Markets', 'Tech'], title: 'Asia Markets & Tech Reporter' },
   { name: 'Daniel Okafor', beats: ['Business', 'Markets'], title: 'Business Editor' },
@@ -47,7 +50,58 @@ export const WRITERS: readonly [Writer, ...Writer[]] = [
     beats: ['Markets', 'Business', 'Politics'],
     title: 'Economics Correspondent',
   },
-] as const;
+] as const satisfies readonly [Writer, ...Writer[]];
+
+// These are the paper's editorial pen names only. Key by the stored
+// identity, never array position: the archive must survive roster changes.
+// Sharing beats preserves coverage and the original deterministic rotation.
+const spanishNames: Record<(typeof international)[number]['name'], string> = {
+  'Eleanor Vance': 'Inés Valcárcel',
+  'Ji-ho Park': 'Biel Ferrando',
+  'Daniel Okafor': 'Javier Olmeda',
+  'Priya Nair': 'Valentina Quiroz',
+  'Marcus Lin': 'Clara Valdés',
+  'Ada Whitfield': 'Diego Montalbán',
+  'Sofia Marchetti': 'Marina Ledesma',
+  'Harper Reyes': 'Santiago Arbeláez',
+  'Thomas Brennan': 'Pablo Arrieta',
+  'Lucía Ferrer': 'Lucía Ferrer',
+  'J. P. Sutherland': 'Rafael Castañeda',
+  'Margaret Holloway': 'Elena Robles',
+  'Camille Dubois': 'Álvaro Beltrán',
+  'Oliver Bennett': 'Martín Soria',
+  'Nathan Cole': 'Álvaro Cifuentes',
+  'Yuki Tanaka': 'Nerea Salcedo',
+  'Amara Diallo': 'Aitana Montes',
+  'Robert Hale': 'Andrés Echeverri',
+};
+
+const spanish: Writer[] = international.map((writer) => {
+  const name = spanishNames[writer.name];
+  return name === writer.name ? writer : { ...writer, name, edition: 'es' };
+});
+export const WRITERS: readonly [Writer, ...Writer[]] = [
+  ...international,
+  ...spanish.filter((writer) => writer.edition === 'es'),
+];
+
+export function writersForEdition(language: Language): readonly Writer[] {
+  return language === 'es' ? spanish : international;
+}
+
+/** Resolve only known editorial aliases. External contributors are not translated. */
+export function authorForEdition(name: string, language: Language): string {
+  const original = international.find((w) => w.name === name || spanishNames[w.name] === name);
+  if (!original) return name;
+  return language === 'es' ? spanishNames[original.name] : original.name;
+}
+
+/** An ES author page spans the old stored byline and its Spanish pen name. */
+export function authorNamesForEdition(name: string, language: Language): string[] {
+  const original = authorForEdition(name, 'en');
+  const current = authorForEdition(name, language);
+  return current === original ? [original] : [current, original];
+}
 
 /** Stable, dependency-free string hash (FNV-1a) for deterministic picks. */
 function hash(value: string): number {
@@ -60,8 +114,8 @@ function hash(value: string): number {
 }
 
 /** Writers whose beats include a section. */
-export function writersForCategory(category: Category): Writer[] {
-  return WRITERS.filter((w) => w.beats.includes(category));
+export function writersForCategory(category: Category, language: Language = 'en'): Writer[] {
+  return writersForEdition(language).filter((w) => w.beats.includes(category));
 }
 
 /**
@@ -69,11 +123,11 @@ export function writersForCategory(category: Category): Writer[] {
  * title) so the same story always gets the same byline; rotates among the
  * writers covering that beat. Falls back to the full roster if none match.
  */
-export function pickWriter(category: Category, seed = ''): Writer {
-  const onBeat = writersForCategory(category);
-  const pool = onBeat.length > 0 ? onBeat : WRITERS;
+export function pickWriter(category: Category, seed = '', language: Language = 'en'): Writer {
+  const onBeat = writersForCategory(category, language);
+  const pool = onBeat.length > 0 ? onBeat : writersForEdition(language);
   const index = hash(`${category}:${seed}`) % pool.length;
-  return pool[index] ?? WRITERS[0];
+  return pool[index] ?? writersForEdition(language)[0] ?? WRITERS[0];
 }
 
 /** URL slug for an author byline, e.g. "Eleanor Vance" -> "eleanor-vance". */

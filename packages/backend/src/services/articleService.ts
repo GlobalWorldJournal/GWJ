@@ -13,6 +13,7 @@ import {
   type EditionText,
   type Seo,
   slugify,
+  authorForEdition,
   wrongLanguageFields,
   stripCreditLines,
   stripPhotoCredit,
@@ -272,6 +273,13 @@ async function assertEditionFree(
   }
 }
 
+// The stored author is also an ActivityPub identity. Keep reader aliases
+// out of historical revisions, delivery, and writer-specific outboxes.
+function readerArticle(row: ArticleRow): Article {
+  const article = rowToArticle(row);
+  return { ...article, author: authorForEdition(row.author, row.language) };
+}
+
 /** An article with its other language editions attached (single-article responses). */
 async function withTranslations(row: ArticleRow, publishedOnly: boolean): Promise<Article> {
   const translations = await findTranslations(
@@ -280,7 +288,7 @@ async function withTranslations(row: ArticleRow, publishedOnly: boolean): Promis
     row.id,
     publishedOnly,
   );
-  return { ...rowToArticle(row), translations };
+  return { ...(publishedOnly ? readerArticle(row) : rowToArticle(row)), translations };
 }
 
 function buildPaginated(
@@ -288,9 +296,10 @@ function buildPaginated(
   total: number,
   page: number,
   limit: number,
+  serialize = readerArticle,
 ): PaginatedArticles {
   return {
-    data: rows.map(rowToArticle),
+    data: rows.map(serialize),
     pagination: {
       page,
       limit,
@@ -334,6 +343,15 @@ async function mutateArticle(
     const current = await findArticleByIdForUpdate(tx, id);
     if (!current) throw new NotFoundError('Article not found');
     const proposed = await apply(current, tx);
+    const language = proposed.language ?? current.language;
+    const firstPublication = proposed.status === 'published' && current.firstPublishedAt === null;
+    if (proposed.author !== undefined || language !== current.language || firstPublication) {
+      // The CMS sends back the visible byline on save. An unchanged
+      // pseudonym must not reassign an old Note or create a spurious revision.
+      const byline = authorForEdition(proposed.author ?? current.author, language);
+      const sameWriter = byline === authorForEdition(current.author, current.language);
+      proposed.author = sameWriter && !firstPublication ? current.author : byline;
+    }
     const changes: Partial<NewArticleRow> = {};
     for (const [key, value] of Object.entries(proposed) as [keyof NewArticleRow, unknown][]) {
       if (value === undefined) continue;
@@ -455,9 +473,9 @@ export const articleService: ArticleService = {
     if (query.featured) filter.featuredOnly = true;
     if (query.tag) filter.tag = query.tag;
     if (query.sort === 'latest') filter.latestFirst = true;
-    // The ActivityPub writer outbox pins its own author; otherwise the query's.
-    const author = options?.author ?? query.author;
-    if (author !== undefined) filter.author = author;
+    const exactAuthor = options?.includeAll || options?.author !== undefined;
+    if (exactAuthor) filter.author = options?.author ?? query.author;
+    else if (query.author) filter.byline = query.author;
 
     // Free-text search (headline, deck, body). Lets the admin/MCP check for an EXISTING
     // similar story before writing a new one — incl. drafts on the admin path —
@@ -466,7 +484,13 @@ export const articleService: ArticleService = {
     if (q) filter.q = q;
 
     const { rows, total } = await listArticles(filter, query.page, query.limit);
-    return buildPaginated(rows, total, query.page, query.limit);
+    return buildPaginated(
+      rows,
+      total,
+      query.page,
+      query.limit,
+      exactAuthor ? rowToArticle : readerArticle,
+    );
   },
 
   async getBySlug(slug, options) {
@@ -503,7 +527,7 @@ export const articleService: ArticleService = {
         kicker: input.kicker,
         category: input.category,
         language: input.language,
-        author: input.author,
+        author: authorForEdition(input.author, input.language),
         body: input.body,
         heroImage: input.heroImage ? await withImageMetadata(input.heroImage) : input.heroImage,
         status: input.status,
@@ -649,7 +673,7 @@ export const articleService: ArticleService = {
   async popular(query, now = new Date()) {
     const since = new Date(now.getTime() - (query.days - 1) * DAY_MS);
     const rows = await findMostViewed(query.language, utcDay(since), query.limit);
-    return rows.map(rowToArticle);
+    return rows.map(readerArticle);
   },
 
   async publishDue(now = new Date()) {
@@ -743,7 +767,7 @@ export const articleService: ArticleService = {
     if (query.category) filter.category = query.category;
     if (query.language) filter.language = query.language;
     if (query.tag) filter.tag = query.tag;
-    if (query.author) filter.author = query.author;
+    if (query.author) filter.byline = query.author;
     const { rows, total } = await listArticles(filter, query.page, query.limit);
     return buildPaginated(rows, total, query.page, query.limit);
   },

@@ -1,11 +1,13 @@
-import { useParams } from 'react-router-dom';
-import { findWriterBySlug, writerAvatarPath, type Writer } from '@gwj/shared-types';
+import { Navigate, useLocation, useParams } from 'react-router-dom';
+import { authorSlug, type Writer } from '@gwj/shared-types';
 import { getArticles } from '../lib/api';
 import { useLang } from '../lib/i18n';
-import { categoryLabel, writerTitle } from '../lib/dictionary';
+import { writerBeats, writerTitle } from '../lib/dictionary';
 import { authorMeta, notFoundMeta } from '../lib/pageMeta';
 import { usePageMeta } from '../lib/usePageMeta';
-import { writerPortraitUrl } from '../lib/format';
+import { profileWriter } from '../lib/authorProfiles';
+import { localizePath } from '../lib/locale';
+import { WriterPortrait } from '../components/WriterPortrait';
 import { LIST_PAGE_SIZE, usePagedArticles } from '../lib/usePagedArticles';
 import { StoryList } from '../components/StoryList';
 import { AdSlot } from '../components/AdSlot';
@@ -16,10 +18,20 @@ import { ListSkeleton } from '../components/Skeletons';
 export function AuthorPage() {
   const { slug = '' } = useParams();
   const { lang, t } = useLang();
-  const writer = findWriterBySlug(slug.toLowerCase());
+  const { search, hash } = useLocation();
+  const writer = profileWriter(slug, lang);
   usePageMeta(writer ? authorMeta(writer, lang) : notFoundMeta(lang));
   if (!writer) {
     return <StatusMessage title={t('authorNotFound')} detail={t('authorNotFoundDetail')} />;
+  }
+  const canonical = authorSlug(writer.name);
+  if (canonical !== slug.toLowerCase()) {
+    return (
+      <Navigate
+        replace
+        to={{ pathname: localizePath(lang, '/author/' + canonical), search, hash }}
+      />
+    );
   }
   return <AuthorView writer={writer} />;
 }
@@ -34,20 +46,11 @@ function AuthorView({ writer }: { writer: Writer }) {
         signal,
       ),
     );
-  const portrait = writerPortraitUrl(writerAvatarPath(writer.name));
 
   return (
     <section>
       <header className="mb-5 border-b-2 border-ink pb-4 text-center">
-        {portrait ? (
-          <img
-            src={portrait}
-            alt=""
-            width={96}
-            height={96}
-            className="mx-auto mb-3 h-24 w-24 rounded-full object-cover"
-          />
-        ) : null}
+        <WriterPortrait writer={writer} profile />
         <h1 className="headline text-3xl text-ink sm:text-4xl">{writer.name}</h1>
         <p className="label mt-2 text-[0.6875rem] tracking-[0.12em] text-accent">
           {writerTitle(writer.title, lang)}
@@ -55,7 +58,7 @@ function AuthorView({ writer }: { writer: Writer }) {
         <p className="mt-3 font-body text-[0.95rem] leading-relaxed text-ink-soft">
           {t('authorCovers', {
             x: writer.name,
-            y: writer.beats.map((beat) => categoryLabel(beat, lang)).join(', '),
+            y: writerBeats(writer.beats, lang),
           })}
         </p>
       </header>
