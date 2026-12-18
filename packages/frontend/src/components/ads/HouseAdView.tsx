@@ -62,7 +62,7 @@ function PhotoStrip({ photos }: { photos: readonly NewsPhoto[] }) {
   return (
     <div
       aria-hidden="true"
-      className="order-first flex w-full items-center -space-x-4 px-4 pt-5 @[560px]:order-none @[560px]:w-[34%] @[560px]:shrink-0 @[560px]:justify-center @[560px]:-space-x-6 @[560px]:p-0"
+      className="order-first flex w-full items-center -space-x-4 px-4 pt-4 @[560px]:order-none @[560px]:w-[34%] @[560px]:shrink-0 @[560px]:justify-center @[560px]:-space-x-6 @[560px]:p-0"
     >
       {photos.map((photo) => (
         <img
@@ -71,7 +71,7 @@ function PhotoStrip({ photos }: { photos: readonly NewsPhoto[] }) {
           alt=""
           loading="lazy"
           draggable={false}
-          className="size-14 rounded-full object-cover ring-2 ring-white @[560px]:size-20"
+          className="aspect-square w-1/4 max-w-14 rounded-full object-cover ring-2 ring-white @[560px]:max-w-20"
         />
       ))}
     </div>
@@ -82,13 +82,15 @@ function PhotoStrip({ photos }: { photos: readonly NewsPhoto[] }) {
 function Art({ art }: { art: HouseAdArt }) {
   const { lang } = useLang();
   return (
-    <img
-      src={art.src}
-      alt={art.alt[lang]}
-      loading="lazy"
-      draggable={false}
-      className="order-first h-28 w-full object-cover @[560px]:order-none @[560px]:h-auto @[560px]:w-[34%] @[560px]:shrink-0"
-    />
+    <div className="relative order-first h-24 w-full @[560px]:order-none @[560px]:h-auto @[560px]:w-[34%] @[560px]:shrink-0 @[560px]:self-stretch">
+      <img
+        src={art.src}
+        alt={art.alt[lang]}
+        loading="lazy"
+        draggable={false}
+        className="absolute inset-0 size-full object-cover"
+      />
+    </div>
   );
 }
 
@@ -103,9 +105,9 @@ export function HouseAdView({ ad }: { ad: HouseAd }) {
   const photos = useNewsPhotos(!ad.art);
   return (
     <div className="@container w-full">
-      <div className="flex min-h-[191px] w-full flex-col items-stretch overflow-hidden border border-rule bg-white @[560px]:flex-row @[560px]:items-center">
+      <div className="flex w-full @[560px]:min-h-36 flex-col items-stretch overflow-hidden border border-rule bg-white @[560px]:flex-row @[560px]:items-center">
         {copy.features ? (
-          <ul className="hidden w-1/4 shrink-0 flex-col justify-center gap-2 pl-[34px] text-left font-label text-[0.6875rem] text-muted @[920px]:flex">
+          <ul className="hidden w-1/4 shrink-0 flex-col justify-center gap-1 pl-5 text-left font-label text-[0.6875rem] text-muted @[920px]:flex">
             {copy.features.map((feature) => (
               <li key={feature} className="flex gap-2">
                 <span aria-hidden="true" className="text-accent">
@@ -117,7 +119,7 @@ export function HouseAdView({ ad }: { ad: HouseAd }) {
           </ul>
         ) : null}
         {ad.art ? null : <PhotoStrip photos={photos} />}
-        <div className="flex min-w-0 flex-1 flex-col items-start justify-center gap-3 px-4 py-5 @[560px]:px-6 @[920px]:items-center @[920px]:text-center">
+        <div className="flex min-w-0 flex-1 flex-col items-start justify-center gap-2 px-4 py-4 @[560px]:px-6 @[920px]:items-center @[920px]:text-center">
           <div>
             <h3 className="headline text-xl text-ink @[560px]:text-2xl">
               {copy.compact ? <span className="@[560px]:hidden">{copy.compact.title}</span> : null}

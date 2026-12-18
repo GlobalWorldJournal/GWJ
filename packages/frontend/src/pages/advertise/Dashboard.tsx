@@ -48,7 +48,7 @@ export function Dashboard() {
 
   return (
     <div className="mx-auto max-w-3xl">
-      <header className="mb-8 flex flex-wrap items-end justify-between gap-3 border-b-3 border-ink pb-4">
+      <header className="mb-5 flex flex-wrap items-end justify-between gap-3 border-b-3 border-ink pb-4">
         <div>
           <h1 className="headline text-4xl text-ink">{copy.dashboardTitle}</h1>
           <p className="label mt-2 text-[0.6875rem] tracking-[0.12em] text-muted">
@@ -68,7 +68,7 @@ export function Dashboard() {
       </header>
 
       {!token ? (
-        <div className="flex flex-col items-start gap-4 py-8">
+        <div className="flex flex-col items-start gap-4">
           <p className="font-body text-ink">{copy.signInToSee}</p>
           <LocaleLink to="/advertise/start" className={BUTTON_CLASS}>
             {copy.signIn}
@@ -81,7 +81,7 @@ export function Dashboard() {
       ) : data.length === 0 ? (
         <StatusMessage title={copy.noCampaigns} />
       ) : (
-        <ul className="flex flex-col divide-y divide-rule border-y border-rule">
+        <ul className="flex flex-col divide-y divide-rule">
           {data.map((campaign) => (
             <CampaignRow key={campaign.id} campaign={campaign} />
           ))}
@@ -95,7 +95,7 @@ function CampaignRow({ campaign }: { campaign: AdvertiserCampaign }) {
   const { lang } = useLang();
   const copy = ADVERTISE_COPY[lang];
   return (
-    <li className="flex flex-col gap-4 py-5 sm:flex-row">
+    <li className="flex flex-col gap-4 py-5 first:pt-0 last:pb-0 sm:flex-row">
       <div className="w-full shrink-0 sm:w-48">
         <SlotShape variant={campaign.variant} imageUrl={campaign.imageUrl} alt={campaign.adName} />
       </div>

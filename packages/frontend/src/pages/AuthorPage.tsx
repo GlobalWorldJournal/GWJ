@@ -7,7 +7,7 @@ import { authorMeta } from '../lib/pageMeta';
 import { usePageMeta } from '../lib/usePageMeta';
 import { writerPortraitUrl } from '../lib/format';
 import { LIST_PAGE_SIZE, usePagedArticles } from '../lib/usePagedArticles';
-import { ArticleCard } from '../components/ArticleCard';
+import { StoryList } from '../components/StoryList';
 import { AdSlot } from '../components/AdSlot';
 import { LoadMore } from '../components/LoadMore';
 import { StatusMessage } from '../components/StatusMessage';
@@ -37,8 +37,8 @@ function AuthorView({ writer }: { writer: Writer }) {
   const portrait = writerPortraitUrl(writerAvatarPath(writer.name));
 
   return (
-    <div className="mx-auto max-w-3xl">
-      <header className="mb-8 border-b-3 border-ink pb-6 text-center">
+    <section>
+      <header className="mb-5 border-b-2 border-ink pb-4 text-center">
         {portrait ? (
           <img
             src={portrait}
@@ -48,7 +48,7 @@ function AuthorView({ writer }: { writer: Writer }) {
             className="mx-auto mb-3 h-24 w-24 rounded-full object-cover"
           />
         ) : null}
-        <h1 className="headline text-4xl text-ink">{writer.name}</h1>
+        <h1 className="headline text-3xl text-ink sm:text-4xl">{writer.name}</h1>
         <p className="label mt-2 text-[0.6875rem] tracking-[0.12em] text-accent">
           {writerTitle(writer.title, lang)}
         </p>
@@ -61,24 +61,13 @@ function AuthorView({ writer }: { writer: Writer }) {
       </header>
 
       {isPending ? (
-        <ListSkeleton />
+        <ListSkeleton heading={false} />
       ) : isError ? (
         <StatusMessage title={t('loadingError')} detail={t('tryAgain')} />
       ) : articles.length === 0 ? (
         <StatusMessage title={t('noStories')} detail={t('authorNoStories', { x: writer.name })} />
       ) : (
-        <div className="flex flex-col divide-y divide-rule">
-          {articles.map((article) => (
-            <div key={article.id} className="py-6 first:pt-0">
-              <ArticleCard
-                article={article}
-                variant="feature"
-                showImage={Boolean(article.heroImage)}
-                showByline={false}
-              />
-            </div>
-          ))}
-        </div>
+        <StoryList articles={articles} />
       )}
       <LoadMore
         hasMore={hasNextPage}
@@ -86,7 +75,7 @@ function AuthorView({ writer }: { writer: Writer }) {
         onLoadMore={() => void fetchNextPage()}
       />
 
-      <AdSlot variant="leaderboard" className="mt-10 border-t border-rule pt-8" />
-    </div>
+      <AdSlot variant="leaderboard" sticky={false} className="mt-6" />
+    </section>
   );
 }

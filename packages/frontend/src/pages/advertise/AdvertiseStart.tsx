@@ -40,7 +40,7 @@ function isHttpsUrl(value: string): boolean {
 
 function Step({ number, title, children }: { number: number; title: string; children: ReactNode }) {
   return (
-    <section className="border-t border-ink pt-4" aria-label={title}>
+    <section className="border-t border-ink pt-4 first:border-t-0 first:pt-0" aria-label={title}>
       <h2 className="mb-4 flex items-baseline gap-3">
         <span className="label text-[0.75rem] font-bold text-accent">{number}</span>
         <span className="headline text-2xl text-ink">{title}</span>
@@ -189,7 +189,7 @@ export function AdvertiseStart() {
 
   return (
     <div className="mx-auto max-w-5xl">
-      <header className="mb-8 border-b-3 border-ink pb-4">
+      <header className="mb-5 border-b-3 border-ink pb-4">
         <h1 className="headline text-4xl text-ink">{copy.wizardTitle}</h1>
         <p className="label mt-2 text-[0.6875rem] tracking-[0.12em] text-muted">
           {copy.wizardIntro}
@@ -197,7 +197,7 @@ export function AdvertiseStart() {
       </header>
 
       <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1fr)_18rem]">
-        <div className="flex flex-col gap-10">
+        <div className="flex flex-col gap-6">
           <Step number={1} title={copy.stepAccount}>
             {token ? (
               <div className="flex flex-wrap items-center gap-4 font-body text-ink">
@@ -280,7 +280,7 @@ export function AdvertiseStart() {
         </div>
 
         <aside
-          className="self-start border border-ink p-4 lg:sticky lg:top-4"
+          className="self-start border border-ink p-4 lg:sticky lg:top-16"
           aria-label={copy.summaryTitle}
         >
           <h2 className="label mb-3 text-[0.75rem] font-bold text-ink">{copy.summaryTitle}</h2>

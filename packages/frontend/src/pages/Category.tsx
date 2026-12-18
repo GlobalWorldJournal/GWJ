@@ -49,16 +49,16 @@ function CategoryView({ category }: { category: CategoryName }) {
 
   return (
     <section>
-      <h1 className="headline mb-6 border-b-3 border-ink pb-2 text-3xl text-ink">
+      <h1 className="headline mb-5 border-b-2 border-ink pb-2 text-3xl text-ink">
         {categoryLabel(category, lang)}
       </h1>
 
       {articles.length === 0 ? (
         <StatusMessage title={t('noStories')} />
       ) : (
-        <div className="grid grid-cols-1 gap-8 divide-y divide-rule sm:grid-cols-2 sm:divide-y-0">
+        <div className="grid grid-cols-1 divide-y divide-rule sm:grid-cols-2 sm:gap-6 sm:divide-y-0">
           {articles.map((article) => (
-            <div key={article.id} className="pt-6 first:pt-0 sm:pt-0">
+            <div key={article.id} className="min-w-0 py-5 first:pt-0 last:pb-0 sm:py-0">
               <ArticleCard
                 article={article}
                 variant="feature"
@@ -75,7 +75,7 @@ function CategoryView({ category }: { category: CategoryName }) {
         onLoadMore={() => void fetchNextPage()}
       />
 
-      <AdSlot variant="leaderboard" className="mt-10 border-t border-rule pt-8" />
+      <AdSlot variant="leaderboard" sticky={false} className="mt-6" />
     </section>
   );
 }

@@ -2,11 +2,10 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useMediaQuery } from '../lib/useMediaQuery';
 
 const COLUMN_COUNT = 3;
-/** Space between stacked items, in px (the items' own bottom margin). */
-const ITEM_GAP_PX = 16;
 /** How many of the trailing items may be left out to level the columns. */
 const MAX_DROPPED = 3;
-const WIDE_QUERY = '(min-width: 40rem)';
+const TABLET_QUERY = '(min-width: 40rem)';
+const DESKTOP_QUERY = '(min-width: 64rem)';
 
 /**
  * Splits items (by measured height) across columns so the columns end level.
@@ -21,7 +20,10 @@ export function balanceColumns(
   maxDropped: number = MAX_DROPPED,
 ): number[][] {
   let best: { cols: number[][]; spread: number } | null = null;
-  const smallest = Math.max(Math.min(columns, heights.length), heights.length - maxDropped);
+  const smallest = Math.max(
+    Math.min(Math.max(columns, COLUMN_COUNT), heights.length),
+    heights.length - maxDropped,
+  );
   for (let count = heights.length; count >= smallest; count -= 1) {
     const cols: number[][] = Array.from({ length: columns }, () => []);
     const filled: number[] = Array.from({ length: columns }, () => 0);
@@ -33,7 +35,7 @@ export function balanceColumns(
         }
       }
       cols[target]?.push(i);
-      filled[target] = (filled[target] ?? 0) + (heights[i] ?? 0) + ITEM_GAP_PX;
+      filled[target] = (filled[target] ?? 0) + (heights[i] ?? 0);
     }
     const spread = Math.max(...filled) - Math.min(...filled);
     if (best === null || spread < best.spread) best = { cols, spread };
@@ -46,46 +48,45 @@ export interface BalancedItem {
   node: ReactNode;
 }
 
-const ITEM_CLASS = 'border-b border-rule pb-4';
-/** Measured items keep their natural height inside the zero-height measuring layer. */
-const MEASURED_ITEM_CLASS = `${ITEM_CLASS} shrink-0`;
-/** Visible items also share any height left over, so every column ends on the same line. */
-const ITEM_GROW_CLASS = `${ITEM_CLASS} grow`;
+// Measure the rule and padding with each story. Removing the outer edges
+// subtracts the same amount from every column, regardless of its story count.
+const ITEM_CLASS = 'border-t border-rule py-3';
+const VISIBLE_ITEM = `${ITEM_CLASS} first:border-t-0 first:pt-0 last:pb-0`;
 
-/**
- * Three newspaper columns that always end level. Narrow screens get a plain
- * stack. Wide ones render every item once, off-screen, to measure it at column
- * width, then lay the visible columns out from those heights. The measuring layer
- * holds all items in one narrow column, taller than the page's columns; it is
- * zero-height and clipped so that overflow never stretches the page below the footer.
- */
+/** The measuring layer occupies the first grid track without contributing height. */
 export function BalancedColumns({ items }: { items: readonly BalancedItem[] }) {
-  const wide = useMediaQuery(WIDE_QUERY);
+  const tablet = useMediaQuery(TABLET_QUERY);
+  const desktop = useMediaQuery(DESKTOP_QUERY);
+  const count = desktop ? COLUMN_COUNT : tablet ? 2 : 1;
   const measureRef = useRef<HTMLDivElement>(null);
-  const [columns, setColumns] = useState<number[][] | null>(null);
+  const [columns, setColumns] = useState<number[][]>([]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the measured nodes are replaced whenever `items` changes
   useLayoutEffect(() => {
     const root = measureRef.current;
-    if (!wide || !root) return;
+    if (!root) return;
     const nodes = Array.from(root.children);
     const compute = () => {
-      const next = balanceColumns(nodes.map((node) => node.getBoundingClientRect().height));
+      const next = balanceColumns(
+        nodes.map((node) => node.getBoundingClientRect().height),
+        count,
+      );
       setColumns((previous) =>
         JSON.stringify(previous) === JSON.stringify(next) ? previous : next,
       );
     };
     compute();
+    if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(compute);
     for (const node of nodes) observer.observe(node);
     return () => observer.disconnect();
-  }, [wide, items]);
+  }, [count, items]);
 
-  if (!wide) {
+  if (count === 1) {
     return (
-      <div className="flex flex-col gap-4">
+      <div>
         {items.map((item) => (
-          <div key={item.key} className={ITEM_CLASS}>
+          <div key={item.key} className={VISIBLE_ITEM}>
             {item.node}
           </div>
         ))}
@@ -94,37 +95,39 @@ export function BalancedColumns({ items }: { items: readonly BalancedItem[] }) {
   }
 
   return (
-    <div className="relative">
+    <div className="relative grid grid-cols-2 gap-x-8 lg:grid-cols-3">
       <div
         ref={measureRef}
         aria-hidden="true"
         inert
-        className="pointer-events-none invisible absolute left-0 top-0 flex h-0 w-[calc(33.333%-2.25rem)] flex-col gap-4 overflow-hidden"
+        className="pointer-events-none invisible absolute inset-x-0 top-0 col-start-1 col-end-2 h-0 overflow-hidden"
       >
         {items.map((item) => (
-          <div key={item.key} className={MEASURED_ITEM_CLASS}>
+          <div key={item.key} className={ITEM_CLASS}>
             {item.node}
           </div>
         ))}
       </div>
-      <div className="grid grid-cols-3">
-        {(columns ?? [items.map((_, index) => index), [], []]).map((column, c) => (
-          <div
-            // biome-ignore lint/suspicious/noArrayIndexKey: the three columns are fixed positions
-            key={c}
-            className={`flex min-w-0 flex-col gap-4 ${c === 0 ? 'pr-6' : 'border-l border-rule'} ${c === 1 ? 'px-6' : ''} ${c === 2 ? 'pl-6' : ''}`}
-          >
-            {column.map((index) => {
-              const item = items[index];
-              return item ? (
-                <div key={item.key} className={ITEM_GROW_CLASS}>
-                  {item.node}
-                </div>
-              ) : null;
-            })}
-          </div>
-        ))}
-      </div>
+      {columns.map((column, c) => (
+        <div
+          // biome-ignore lint/suspicious/noArrayIndexKey: columns are fixed positions
+          key={c}
+          className={
+            c === 0
+              ? 'min-w-0'
+              : 'relative min-w-0 before:absolute before:inset-y-0 before:-left-4 before:w-px before:bg-rule'
+          }
+        >
+          {column.map((index) => {
+            const item = items[index];
+            return item ? (
+              <div key={item.key} className={VISIBLE_ITEM}>
+                {item.node}
+              </div>
+            ) : null;
+          })}
+        </div>
+      ))}
     </div>
   );
 }

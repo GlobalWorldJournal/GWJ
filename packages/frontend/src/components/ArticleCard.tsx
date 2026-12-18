@@ -57,7 +57,9 @@ export function ArticleCard({
 
   if (variant === 'list') {
     return (
-      <article className={`group flex items-start justify-between gap-3 ${className ?? ''}`}>
+      <article
+        className={`group flex min-w-0 items-start wrap-anywhere justify-between gap-3 ${className ?? ''}`}
+      >
         <div className="min-w-0 flex-1">
           {article.kicker ? <Kicker>{article.kicker}</Kicker> : null}
           <LocaleLink to={href}>
@@ -92,7 +94,7 @@ export function ArticleCard({
   }
 
   return (
-    <article className={`group flex flex-col gap-2 ${className ?? ''}`}>
+    <article className={`group flex min-w-0 flex-col gap-2 wrap-anywhere ${className ?? ''}`}>
       {showImage && article.heroImage ? (
         <figure className="m-0">
           <LocaleLink to={href} className="block overflow-hidden" tabIndex={-1} aria-hidden="true">

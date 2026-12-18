@@ -16,7 +16,7 @@ interface ArticleBodyProps {
  */
 export function ArticleBody({ markdown }: ArticleBodyProps) {
   return (
-    <div className="prose-article font-body text-[1.125rem] leading-[1.7] text-ink">
+    <div className="prose-article font-body text-[1.125rem] leading-[1.7] text-ink [&>:first-child]:mt-0 [&>:last-child]:mb-0">
       <Markdown remarkPlugins={[remarkGfm]} skipHtml components={MARKDOWN_COMPONENTS}>
         {markdown}
       </Markdown>
@@ -28,7 +28,34 @@ const MARKDOWN_COMPONENTS: Components = {
   h1: ({ children }) => <h2 className="headline mt-10 mb-3 text-3xl text-ink">{children}</h2>,
   h2: ({ children }) => <h2 className="headline mt-10 mb-3 text-2xl text-ink">{children}</h2>,
   h3: ({ children }) => <h3 className="headline mt-8 mb-2 text-xl text-ink">{children}</h3>,
-  p: ({ children }) => <p>{children}</p>,
+  // Build figures at paragraph level. Inline images can stay inside a sentence,
+  // while a standalone image (including a linked one) can have a block caption.
+  p: ({ children, node }) => {
+    const only = node?.children.length === 1 ? node.children[0] : null;
+    const media =
+      only?.type === 'element' && only.tagName === 'a' && only.children.length === 1
+        ? only.children[0]
+        : only;
+    if (media?.type !== 'element' || media.tagName !== 'img') return <p>{children}</p>;
+    const caption = media.properties.title;
+    return (
+      <figure className="my-6">
+        {children}
+        {typeof caption === 'string' && caption ? (
+          <figcaption className="mt-2 font-label text-xs leading-normal text-ink-soft">
+            {caption}
+          </figcaption>
+        ) : null}
+      </figure>
+    );
+  },
+  table: ({ children }) => (
+    <div className="my-5 overflow-x-auto">
+      <table className="w-full text-left text-base [&_td]:p-2 [&_th]:min-w-32 [&_th]:p-2 [&_tr]:border-b [&_tr]:border-rule">
+        {children}
+      </table>
+    </div>
+  ),
   a: ({ href, children }) => (
     <a
       href={href}
@@ -61,19 +88,13 @@ const MARKDOWN_COMPONENTS: Components = {
     </pre>
   ),
   img: ({ src, alt, title }) => (
-    <figure className="my-8">
-      <img
-        src={typeof src === 'string' ? src : undefined}
-        alt={alt ?? ''}
-        className="w-full object-cover"
-        loading="lazy"
-        decoding="async"
-      />
-      {title ? (
-        <figcaption className="label mt-2 text-[0.6875rem] text-muted">
-          <span className="text-ink-soft">{title}</span>
-        </figcaption>
-      ) : null}
-    </figure>
+    <img
+      src={typeof src === 'string' ? src : undefined}
+      alt={alt ?? ''}
+      title={title}
+      className="w-full object-cover"
+      loading="lazy"
+      decoding="async"
+    />
   ),
 };

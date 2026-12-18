@@ -24,6 +24,7 @@ vi.mock('../../lib/api', async () => {
 const { Category } = await import('../Category');
 const { AuthorPage } = await import('../AuthorPage');
 const { Search } = await import('../Search');
+const { TagPage } = await import('../TagPage');
 
 function story(n: number): PublicArticle {
   return {
@@ -60,6 +61,7 @@ function renderAt(path: string) {
         <LanguageProvider lang="en">
           <Routes>
             <Route path="/search" element={<Search />} />
+            <Route path="/tag/:tag" element={<TagPage />} />
             <Route path="/author/:slug" element={<AuthorPage />} />
             <Route path="/:category" element={<Category />} />
           </Routes>
@@ -108,5 +110,31 @@ describe('reader lists', () => {
     expect(screen.getByDisplayValue('NATO')).toBeInTheDocument();
     expect(await screen.findByText('Story 7')).toBeInTheDocument();
     expect(searchArticles.mock.calls[0]?.[0]).toBe('NATO');
+    expect(screen.getByRole('link', { name: 'By Eleanor Vance' })).toHaveAttribute(
+      'href',
+      '/author/eleanor-vance',
+    );
+  });
+
+  it('tag results use small thumbnails and keep their links on the headline', async () => {
+    getArticles.mockResolvedValue({
+      ...page([1], 1, 1),
+      data: [
+        {
+          ...story(1),
+          heroImage: {
+            url: 'https://cdn.example.test/port.webp',
+            alt: 'Port',
+            width: 1200,
+            height: 800,
+            variants: [{ width: 400, url: 'https://cdn.example.test/port-400.webp' }],
+          },
+        },
+      ],
+    });
+    renderAt('/tag/Port');
+    const link = await screen.findByRole('link', { name: 'Story 1' });
+    expect(link).toHaveAttribute('href', '/article/story-1');
+    expect(link.closest('li')?.querySelector('img')).toHaveAttribute('sizes', '72px');
   });
 });

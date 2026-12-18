@@ -24,6 +24,27 @@ function renderEdition(lang: Language, path = '/', accepting = false) {
 
 afterEach(() => vi.unstubAllGlobals());
 
+describe('edition footer', () => {
+  it.each([
+    '/',
+    '/article/story',
+    '/newsletters/',
+    '/newsletter/confirm',
+    '/newsletter/unsubscribe',
+  ])('does not add a second signup or interrupt the newsletter flow at %s', (path) => {
+    renderEdition('es', path, true);
+    expect(within(screen.getByRole('contentinfo')).queryByRole('textbox')).toBeNull();
+  });
+
+  it('keeps the signup on a section page', () => {
+    renderEdition('fr', '/world', true);
+    expect(within(screen.getByRole('contentinfo')).getByRole('textbox')).toHaveAttribute(
+      'type',
+      'email',
+    );
+  });
+});
+
 describe('edition masthead', () => {
   it.each(SUPPORTED_LANGUAGES)('uses a single home heading in %s with no section list', (lang) => {
     renderEdition(lang);

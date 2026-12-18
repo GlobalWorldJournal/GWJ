@@ -18,6 +18,7 @@ import {
 } from '../components/ArticleExtras';
 import { readingMinutes } from '../lib/format';
 import { IMAGE_SIZES, responsiveImage } from '../lib/responsiveImage';
+import { StoryList } from '../components/StoryList';
 import { ArticleCard } from '../components/ArticleCard';
 import { NewsletterSignup } from '../components/NewsletterSignup';
 import { PageWithRail } from '../components/PageWithRail';
@@ -27,8 +28,7 @@ import { ArticleSkeleton } from '../components/Skeletons';
 import { StatusMessage } from '../components/StatusMessage';
 import { NotFound } from './NotFound';
 
-// How many cross-link cards each section renders. The "More in {category}" grid
-// targets a 4-up row; "More from {author}" stays a short list.
+// Two rows of three related stories on desktop and a shorter author list.
 const RELATED_LIMIT = 6;
 const AUTHOR_LIMIT = 4;
 const POOL_LIMIT = 50;
@@ -108,8 +108,8 @@ export function ArticlePage() {
   // "More in {category}": a full-width band under both columns, like WSJ.
   const moreInCategory =
     related.length > 0 ? (
-      <section className="mt-12 border-t-3 border-ink pt-6">
-        <div className="mb-4 flex items-baseline justify-between">
+      <section className="mt-8 border-t-2 border-ink pt-4">
+        <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
           <h2 className="headline text-2xl text-ink">{t('moreIn', { x: categoryName })}</h2>
           <LocaleLink
             to={`/${categorySlug(article.category)}`}
@@ -134,79 +134,69 @@ export function ArticlePage() {
 
   return (
     <PageWithRail exclude={article.id} bottom={moreInCategory}>
-      {/* MAIN COLUMN — the article, capped at a comfortable reading measure. */}
       <article className="min-w-0">
-        <div className="mx-auto max-w-[680px]">
-          <header className="border-b border-rule pb-6">
-            {article.kicker ? <Kicker className="mb-2 block">{article.kicker}</Kicker> : null}
-            <h1 className="headline text-3xl text-ink sm:text-4xl md:text-5xl">{article.title}</h1>
-            {article.deck ? (
-              <p className="mt-4 font-body text-xl leading-snug text-ink-soft">{article.deck}</p>
-            ) : null}
-            <Byline
-              className="mt-4"
-              author={article.author}
-              category={article.category}
-              publishedAt={article.publishedAt}
-              updatedAt={article.updatedAt}
-              readingMinutes={readingMinutes(article.body)}
-              showPortrait
-            />
-          </header>
-
-          {article.heroImage ? (
-            <figure className="my-8">
-              <img
-                {...responsiveImage(article.heroImage, IMAGE_SIZES.articleHero, 1200, 800)}
-                alt={article.heroImage.alt}
-                className="aspect-[3/2] w-full object-cover"
-                loading="eager"
-                fetchPriority="high"
-                decoding="async"
-              />
-              {article.heroImage.caption ? (
-                <figcaption className="label mt-2 text-[0.6875rem] text-ink-soft">
-                  {article.heroImage.caption}
-                </figcaption>
-              ) : null}
-            </figure>
+        <header className={article.heroImage ? undefined : 'border-b border-rule pb-4'}>
+          {article.kicker ? <Kicker className="mb-2 block">{article.kicker}</Kicker> : null}
+          <h1 className="headline text-3xl text-ink sm:text-4xl md:text-5xl">{article.title}</h1>
+          {article.deck ? (
+            <p className="mt-3 font-body text-lg leading-snug text-ink-soft sm:text-xl">
+              {article.deck}
+            </p>
           ) : null}
+          <Byline
+            className="mt-3"
+            author={article.author}
+            category={article.category}
+            publishedAt={article.publishedAt}
+            updatedAt={article.updatedAt}
+            readingMinutes={readingMinutes(article.body)}
+            showPortrait
+          />
+        </header>
 
-          <div className="mt-6">
-            <ArticleBody markdown={article.body} />
-          </div>
+        {article.heroImage ? (
+          <figure className="mt-5">
+            <img
+              {...responsiveImage(article.heroImage, IMAGE_SIZES.articleHero, 1200, 800)}
+              alt={article.heroImage.alt}
+              className="aspect-[3/2] w-full object-cover"
+              loading="eager"
+              fetchPriority="high"
+              decoding="async"
+            />
+            {article.heroImage.caption ? (
+              <figcaption className="mt-2 font-label text-xs leading-normal text-ink-soft">
+                {article.heroImage.caption}
+              </figcaption>
+            ) : null}
+          </figure>
+        ) : null}
+
+        {/* The headline and lead image align with the grid. Limit only the reading measure. */}
+        <div className="mx-auto mt-5 max-w-[680px]">
+          <ArticleBody markdown={article.body} />
 
           <CorrectionsNote corrections={article.corrections ?? []} />
           <TopicTags tags={article.tags} />
-          <ShareBar
-            title={article.title}
-            url={new URL(
-              localizePath(article.language, `/article/${article.slug}`),
-              window.location.origin,
-            ).toString()}
-          />
-          <PreferredSourceLink />
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-rule pt-2">
+            <ShareBar
+              title={article.title}
+              url={new URL(
+                localizePath(article.language, `/article/${article.slug}`),
+                window.location.origin,
+              ).toString()}
+            />
+            <PreferredSourceLink />
+          </div>
 
-          <NewsletterSignup className="mt-10 border-y border-ink py-6" />
+          <NewsletterSignup className="mt-6 border-t border-rule pt-5" />
 
           {byAuthor.length > 0 ? (
-            <section className="mt-10 border-t border-rule pt-6">
+            <section className="mt-6 border-t border-rule pt-5">
               <h2 className="headline mb-3 text-lg text-ink">
                 {t('moreFrom', { x: article.author })}
               </h2>
-              <ul className="flex flex-col divide-y divide-rule">
-                {byAuthor.map((a) => (
-                  <li key={a.id} className="py-3 first:pt-0">
-                    <ArticleCard
-                      article={a}
-                      variant="list"
-                      showImage={Boolean(a.heroImage)}
-                      showDeck={false}
-                      showByline={false}
-                    />
-                  </li>
-                ))}
-              </ul>
+              <StoryList articles={byAuthor} showDeck={false} />
             </section>
           ) : null}
         </div>

@@ -83,8 +83,10 @@ describe('PageWithRail', () => {
       </PageWithRail>,
     );
 
-    expect(screen.getByText('Main column')).toBeInTheDocument();
-    expect(screen.getByText('Bottom band')).toBeInTheDocument();
+    const columns = screen.getByText('Main column').parentElement?.parentElement;
+    expect(columns?.querySelector('aside')).toBeInTheDocument();
+    // A third grid item would only fill the reading column on desktop.
+    expect(columns?.nextElementSibling).toBe(screen.getByText('Bottom band'));
     await vi.waitFor(() => expect(getPopularArticles).toHaveBeenCalled());
     expect(screen.queryByRole('link', { name: /Most Read Story/ })).toBeNull();
   });

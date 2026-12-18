@@ -192,6 +192,26 @@ describe('ArticlePage reader extras', () => {
     expect(onX.getAttribute('href')).toContain(encodeURIComponent('/article/lead-story'));
   });
 
+  it('keeps captions with standalone or linked photos and permits inline images in text', async () => {
+    getArticle.mockResolvedValueOnce(
+      makeArticle({
+        body: [
+          '![Port](/port.jpg "The port at sunrise")',
+          '[![Bridge](/bridge.jpg "A new bridge")](/article/bridge)',
+          'See ![Map](/map.jpg) for details.',
+        ].join('\n\n'),
+      }),
+    );
+    renderPage();
+
+    const port = await screen.findByRole('img', { name: 'Port' });
+    expect(port.closest('p')).toBeNull();
+    expect(port.closest('figure')).toHaveTextContent('The port at sunrise');
+    const bridge = screen.getByRole('link', { name: 'Bridge' });
+    expect(bridge.closest('figure')).toHaveTextContent('A new bridge');
+    expect(screen.getByRole('img', { name: 'Map' }).closest('p')).toHaveTextContent('for details.');
+  });
+
   it('formats dates and the section in the edition language', async () => {
     getArticle.mockResolvedValueOnce(makeArticle({ language: 'es' }));
     renderPage('es');

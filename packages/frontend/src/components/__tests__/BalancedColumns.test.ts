@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { balanceColumns } from '../BalancedColumns';
 
 function spread(cols: number[][], heights: number[]): number {
-  const sums = cols.map((col) => col.reduce((total, i) => total + (heights[i] ?? 0) + 16, 0));
+  const sums = cols.map((col) => col.reduce((total, i) => total + (heights[i] ?? 0), 0));
   return Math.max(...sums) - Math.min(...sums);
 }
 
@@ -27,6 +27,14 @@ describe('balanceColumns', () => {
     const levelled = balanceColumns(heights, 3, 1);
     expect(spread(levelled, heights)).toBeLessThan(spread(withAll, heights));
     expect(levelled.flat()).not.toContain(3);
+  });
+
+  it('keeps the full minimum band on a tablet even if two stories have equal height', () => {
+    expect(balanceColumns([180, 180, 110], 2)).toEqual([[0, 2], [1]]);
+  });
+
+  it('balances measured boxes without counting the space between stories twice', () => {
+    expect(balanceColumns([200, 100, 100, 90, 90, 60], 3, 0)).toEqual([[0], [1, 3, 5], [2, 4]]);
   });
 
   it('keeps every item when they already end level', () => {
