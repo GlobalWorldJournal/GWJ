@@ -15,6 +15,30 @@ beforeEach(() => {
 afterEach(() => graph.mockRestore());
 
 describe('edition account verification', () => {
+  it('requires exactly one assigned Instagram account matching both ID and handle for Unified Login', async () => {
+    // Cursors without links are normal even when the list fits on one page.
+    const paging = { cursors: { before: 'a', after: 'b' } };
+    for (const [data, expected] of [
+      [{ data: [profile], paging }, 'verified'],
+      [{ data: [{ ...profile, id: '987' }] }, 'wrong_account'],
+      [{ data: [{ ...profile, username: 'gwj_es' }] }, 'wrong_account'],
+      [{ data: [{ ...profile, username: 'GlobalWorldJournal' }] }, 'wrong_account'],
+      [profile, 'unverified'],
+      [{ instagram_business_account: profile }, 'unverified'],
+      [{ data: [] }, 'unverified'],
+      [{ data: [profile, profile] }, 'unverified'],
+      [{ data: [profile, { id: '987', username: 'gwj_es' }] }, 'unverified'],
+      [{ data: [profile], paging: { ...paging, next: 'more' } }, 'unverified'],
+      [{ data: [profile], paging: { previous: 'more' } }, 'unverified'],
+      [{ data: [profile], paging: null }, 'unverified'],
+      [{ data: [profile], id: grant.accountId }, 'unverified'],
+      [{ data: [profile], error: { message: grant.token } }, 'unverified'],
+    ] as const) {
+      graph.mockResolvedValueOnce(Response.json(data));
+      expect(await checkEditionProfile('instagram-unified', grant, 'en')).toBe(expected);
+    }
+  });
+
   it('checks the linked Instagram business account and Threads user without posting to Facebook', async () => {
     const env = {
       INSTAGRAM_ACCOUNT_ID: '123',

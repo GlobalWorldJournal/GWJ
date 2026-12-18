@@ -223,6 +223,8 @@ resource "aws_ssm_parameter" "mention_oauth_seal_key" {
 # out of band. Threads additionally needs the matching edition enabled in ECS.
 resource "aws_ssm_parameter" "social_grant" {
   for_each = toset([
+    "INSTAGRAM_ACCESS_TOKEN",
+    "INSTAGRAM_ACCESS_TOKEN_ES",
     "INSTAGRAM_PAGE_TOKEN",
     "INSTAGRAM_PAGE_TOKEN_ES",
     "INSTAGRAM_DELETE_USER_TOKEN",

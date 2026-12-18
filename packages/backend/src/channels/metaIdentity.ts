@@ -3,11 +3,41 @@ import { z } from 'zod';
 import type { PublishChannel } from './types';
 
 export const INSTAGRAM_GRAPH = 'https://graph.facebook.com/v26.0';
+export const INSTAGRAM_UNIFIED_GRAPH = 'https://graph.facebook.com/v27.0';
 export const THREADS_GRAPH = 'https://graph.threads.com/v1.0';
 type MetaEdition = 'en' | 'es';
 const READ_TIMEOUT_MS = 8_000;
 const profile = z.object({ id: z.string().regex(/^[1-9]\d*$/), username: z.string().min(1) });
 const linkedPage = z.object({ instagram_business_account: profile });
+// A Unified Login token belongs to a business portfolio. Reject grants to
+// multiple profiles, even when the requested account is first on page one.
+// Cursors can appear on a single page. A next or previous URL cannot.
+const assignedInstagramAccount = z
+  .object({
+    data: z.tuple([profile.strict()]),
+    paging: z
+      .object({
+        cursors: z
+          .object({ before: z.string().optional(), after: z.string().optional() })
+          .optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict()
+  .transform(({ data }) => data[0]);
+
+const checks = {
+  instagram: {
+    uri: `${INSTAGRAM_GRAPH}/me?fields=instagram_business_account%7Bid%2Cusername%7D`,
+    schema: linkedPage.transform((data) => data.instagram_business_account),
+  },
+  'instagram-unified': {
+    uri: `${INSTAGRAM_UNIFIED_GRAPH}/me/assigned_instagram_accounts?fields=id,username`,
+    schema: assignedInstagramAccount,
+  },
+  threads: { uri: `${THREADS_GRAPH}/me?fields=id,username`, schema: profile },
+};
 
 export type ConnectionState =
   | 'missing_credentials'
@@ -23,15 +53,12 @@ export type ConnectionState =
  * profile to the dashboard or the delivery logs.
  */
 export async function checkEditionProfile(
-  platform: 'instagram' | 'threads',
+  platform: keyof typeof checks,
   account: { accountId: string; token: string } | undefined,
   edition: MetaEdition,
 ): Promise<ConnectionState> {
   if (!account) return 'missing_credentials';
-  const uri =
-    platform === 'instagram'
-      ? `${INSTAGRAM_GRAPH}/me?fields=instagram_business_account%7Bid%2Cusername%7D`
-      : `${THREADS_GRAPH}/me?fields=id,username`;
+  const { uri, schema } = checks[platform];
   try {
     const response = await fetch(uri, {
       method: 'GET',
@@ -42,12 +69,10 @@ export async function checkEditionProfile(
     if (!response.ok) return 'unverified';
     const data: unknown = await response.json();
     if (data && typeof data === 'object' && 'error' in data) return 'unverified';
-    const actual =
-      platform === 'instagram'
-        ? linkedPage.parse(data).instagram_business_account
-        : profile.parse(data);
-    return actual.id === account.accountId &&
-      actual.username.toLowerCase() === metaProfilesFor(edition).username
+    const actual = schema.parse(data);
+    const handle =
+      platform === 'instagram-unified' ? actual.username : actual.username.toLowerCase();
+    return actual.id === account.accountId && handle === metaProfilesFor(edition).username
       ? 'verified'
       : 'wrong_account';
   } catch {
