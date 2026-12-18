@@ -92,8 +92,8 @@ variable "backend_max_tasks" {
 
 variable "threads_editions" {
   type        = set(string)
-  default     = []
-  description = "Enable publishing for the specified Threads editions after their separate SSM grants are set."
+  default     = ["en", "es"]
+  description = "Editions enabled for Threads publishing. Use an empty set to disable all editions."
 
   validation {
     condition     = length(setsubtract(var.threads_editions, ["en", "es", "fr"])) == 0
