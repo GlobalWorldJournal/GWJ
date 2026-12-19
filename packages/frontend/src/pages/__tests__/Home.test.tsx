@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, onTestFinished } from 'vitest';
 import type { Article } from '@gwj/shared-types';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -7,6 +7,7 @@ import { LanguageProvider } from '../../lib/i18n';
 import { LanguageSwitcher } from '../../components/LanguageSwitcher';
 import { useActiveLocale } from '../../lib/locale';
 import { Home } from '../Home';
+import { listContentHtml } from '../../worker/readerHtml';
 import { isFresh, sortForHome, spaceHeadlines } from '../../lib/homeOrder';
 
 function makeArticle(overrides: Partial<Article> = {}): Article {
@@ -180,6 +181,134 @@ describe('spaceHeadlines', () => {
     ];
     expect(spaceHeadlines(scarce, now)).toEqual(scarce);
     expect(spaceHeadlines(group, now)).toEqual(group);
+  });
+});
+
+describe('section and country balance on the front page', () => {
+  const now = Date.now();
+  const at = (minutesAgo: number) => new Date(now - minutesAgo * 60_000).toISOString();
+  const story = (id: string, tags: string[], patch: Partial<Article> = {}) =>
+    makeArticle({
+      id,
+      slug: id,
+      title: id,
+      category: 'Politics',
+      tags,
+      publishedAt: at(5),
+      ...patch,
+    });
+  const lead = story('lead', ['United States'], { featured: 2 });
+  const ranked = story('ranked', ['Japan'], { featured: 1 });
+  const second = story('second', ['U.S.']);
+  const last = story('last', ['United States']);
+  const opening = [lead, ranked, second, last];
+  const arts = story('arts', ['Brazil'], { category: 'Arts' });
+
+  it('opens up both a section and a country in one move, without changing ranked slots or the input', () => {
+    const world = story('world', ['U.S.'], { category: 'World' });
+    const politics = story('parliament', ['India']);
+    const pool = [...opening, world, politics, arts];
+    expect(spaceHeadlines(pool, now)).toEqual([lead, ranked, second, arts, world, politics, last]);
+    expect(pool).toEqual([...opening, world, politics, arts]);
+  });
+
+  it.each([
+    ['es', 'EE. UU.', 'Estados Unidos', 'Japón'],
+    ['fr', 'États-Unis', 'états-unis', 'Japon'],
+    ['en', 'USA', 'United States', 'Japan'],
+  ] as const)(
+    'uses exact %s country tags for variety within one section',
+    (language, alias, national, other) => {
+      const stories = [
+        story('lead', [alias], { language }),
+        story('untagged', [], { language }),
+        story('bank', ['Bank of Japan'], { language }),
+        story('domestic', ['Budget', national], { language }),
+        story('elsewhere', [other], { language }),
+      ];
+      expect(spaceHeadlines(stories, now).map((s) => s.id)).toEqual([
+        'lead',
+        'untagged',
+        'bank',
+        'elsewhere',
+        'domestic',
+      ]);
+    },
+  );
+
+  it('keeps the shared subject check when the first tag is a country', () => {
+    const sameSubject = [
+      { ...lead, tags: ['US', 'Micron'] },
+      ranked,
+      second,
+      last,
+      story('new price', ['China', 'Micron'], { category: 'Markets' }),
+    ];
+    expect(spaceHeadlines(sameSubject, now)).toEqual(sameSubject);
+  });
+
+  it('does not infer a country from a title, an organization or the first of multiple country tags', () => {
+    for (const tags of [[], ['Bank of Japan'], ['Japan', 'India']]) {
+      const pool = [...opening, story('Japan reports', tags)];
+      expect(spaceHeadlines(pool, now)).toEqual(pool);
+    }
+  });
+
+  it('does not sacrifice a sole section or country, promote low-priority distant copy or cross editions', () => {
+    const sections = [
+      lead,
+      ranked,
+      { ...second, category: 'Tech' as const },
+      { ...last, tags: ['China'] },
+    ];
+    const noRoomForCountry = [...sections, story('canada', ['Canada'])];
+    expect(spaceHeadlines(noRoomForCountry, now)).toEqual(noRoomForCountry);
+    const noRoomForDesk = [...sections, story('art', ['USA'], { category: 'Arts' })];
+    expect(spaceHeadlines(noRoomForDesk, now)).toEqual(noRoomForDesk);
+    const deferred = [
+      ...opening,
+      { ...arts, publishedAt: at(180) },
+      { ...arts, language: 'fr' as const },
+      { ...arts, featured: 1 },
+      { ...arts, publishedAt: at(-1) },
+      { ...arts, status: 'draft' as const },
+      arts,
+    ];
+    expect(spaceHeadlines(deferred, now)).toEqual(deferred);
+  });
+
+  it('applies the same opening to the edge and React while a tag feed stays chronological', () => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const stories = [...opening, arts];
+    const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+    client.setQueryData(['articles', 'home', 'en'], { data: stories });
+    const { container } = render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <LanguageProvider>
+            <Home />
+          </LanguageProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const edge = document.createElement('div');
+    edge.innerHTML = listContentHtml({ kind: 'home', lang: 'en' }, stories);
+    const headlines = (root: HTMLElement) =>
+      Array.from(root.querySelectorAll('article a[href*="/article/"]'), (a) => a.textContent).slice(
+        0,
+        4,
+      );
+    expect(headlines(edge)).toEqual(['lead', 'ranked', 'second', 'arts']);
+    expect(headlines(container)).toEqual(headlines(edge));
+    edge.innerHTML = listContentHtml({ kind: 'tag', lang: 'en', tag: 'Budget' }, stories);
+    expect(headlines(edge)).toEqual(['lead', 'ranked', 'second', 'last']);
   });
 });
 

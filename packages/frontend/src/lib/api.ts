@@ -14,6 +14,8 @@ import {
   PaginatedArticlesSchema,
   PaginatedPublicArticlesSchema,
   InstagramFeedSchema,
+  CorrectionsFeedSchema,
+  StoryChangesSchema,
   PopularArticlesSchema,
   PublicArticleSchema,
   CategoryDocSchema,
@@ -27,6 +29,7 @@ import {
   NewsletterConfirmResponseSchema,
   NewsletterStatusResponseSchema,
   NewsletterSubscribeResponseSchema,
+  type NewsletterBriefing,
   type NewsletterStatusResponse,
   type NewsletterConfirmResponse,
   type NewsletterSubscribeResponse,
@@ -221,6 +224,16 @@ export async function getArticles(
 
 export function getArticle(slug: string, signal?: AbortSignal): Promise<PublicArticle> {
   return request(`/api/articles/${encodeURIComponent(slug)}`, PublicArticleSchema, { signal });
+}
+
+export function getStoryChanges(slug: string, signal?: AbortSignal) {
+  return request(`/api/articles/${encodeURIComponent(slug)}/changes`, StoryChangesSchema, {
+    signal,
+  });
+}
+
+export function getCorrections(language: Language, signal?: AbortSignal) {
+  return request('/api/corrections', CorrectionsFeedSchema, { params: { language }, signal });
 }
 
 export function getInstagramFeed(language: Language, signal?: AbortSignal): Promise<InstagramFeed> {
@@ -598,7 +611,10 @@ export function getSocialDeliveries(
   token: string,
   signal?: AbortSignal,
 ): Promise<SocialDeliveries> {
-  return request('/api/admin/social/deliveries', SocialDeliveriesSchema, { token, signal });
+  return request('/api/admin/social/deliveries?corrections=1', SocialDeliveriesSchema, {
+    token,
+    signal,
+  });
 }
 
 /* ---------- self-serve advertising ---------- */
@@ -738,10 +754,13 @@ export function subscribeToNewsletter(
   email: string,
   language: Language,
   website: string,
+  briefing: NewsletterBriefing = 'morning',
 ): Promise<NewsletterSubscribeResponse> {
-  return request('/api/newsletter/subscribe', NewsletterSubscribeResponseSchema, {
+  const path =
+    briefing === 'evening' ? '/api/newsletter/subscribe/evening' : '/api/newsletter/subscribe';
+  return request(path, NewsletterSubscribeResponseSchema, {
     method: 'POST',
-    body: { email, language, website },
+    body: { email, language, website, briefing },
   });
 }
 

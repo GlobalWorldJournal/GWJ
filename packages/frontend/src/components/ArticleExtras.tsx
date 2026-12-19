@@ -23,7 +23,7 @@ export function CorrectionsNote({ corrections }: { corrections: readonly Correct
       </h2>
       <ul className="flex flex-col gap-2 font-body text-[0.95rem] italic text-ink-soft">
         {corrections.map((correction) => (
-          <li key={correction.at}>
+          <li key={correction.at + correction.text}>
             <span className="label mr-2 not-italic text-[0.625rem] text-muted">
               {formatDateTime(correction.at, lang)}
             </span>

@@ -171,7 +171,8 @@ export function registerTools(server: McpServer, client: GwjClient): McpServer {
   server.registerTool(
     'update_article',
     {
-      description: 'Update fields of an existing article by id. Returns the updated article.',
+      description:
+        'Update fields by id. Include correction and expectedUpdatedAt to fix copy and append a public notice atomically. Returns the updated article.',
       inputSchema: UpdateArticleShape,
     },
     (args) => {

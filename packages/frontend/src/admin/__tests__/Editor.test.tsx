@@ -105,6 +105,48 @@ beforeEach(() => {
 });
 
 describe('Editor', () => {
+  it('prepares a local, numbered thread with the correction and complete excerpts, even without artwork', async () => {
+    getAdminArticle.mockResolvedValueOnce(
+      article({
+        language: 'es',
+        title: 'Sube la bolsa',
+        slug: 'sube-la-bolsa',
+        deck: 'El índice gana un 2%.',
+        corrections: [{ at: '2026-12-01T19:00:00Z', text: 'La cifra correcta es el 2%.' }],
+        body: 'El índice gana un 2%.\n\nEl **mercado** abrió al alza.\n\n## Más información\n\nSección siguiente.',
+      }),
+    );
+    renderEditor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview Threads draft' }));
+    const panel = within(screen.getByRole('region', { name: 'Threads draft' }));
+    const link = panel.getByRole('link', { name: 'Download thread' });
+    expect(link).toHaveAttribute('download', 'gwj-sube-la-bolsa-threads.txt');
+    const text = decodeURIComponent(link.getAttribute('href') ?? '');
+    expect(text).toContain('1/4  Corrección — Sube la bolsa');
+    expect(text).toContain('/es/article/sube-la-bolsa?utm_source=threads');
+    expect(text).toContain('2/4  La cifra correcta es el 2%.');
+    expect(text).toContain('3/4  El índice gana un 2%.');
+    expect(text).toContain('4/4  El mercado abrió al alza.');
+    expect(text).not.toContain('Sección siguiente');
+    expect(getArticleCard).not.toHaveBeenCalled();
+    expect(updateArticle).not.toHaveBeenCalled();
+    expect(publishArticle).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByDisplayValue('Sube la bolsa'), { target: { value: 'Changed' } });
+    expect(link).not.toBeInTheDocument();
+  });
+
+  it('refuses a thread if its correction cannot fit intact', async () => {
+    getAdminArticle.mockResolvedValueOnce(
+      article({
+        corrections: [{ at: '2026-12-01T19:00:00Z', text: 'é'.repeat(251) }],
+      }),
+    );
+    renderEditor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview Threads draft' }));
+    expect(screen.getByText(/Prepare this thread manually/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Download thread' })).toBeNull();
+  });
+
   it('previews a private draft on demand, downloads the same JPEG and clears it on edit', async () => {
     const jpeg = new Blob(['card'], { type: 'image/jpeg' });
     const createObjectURL = vi.fn(() => 'blob:private-card');

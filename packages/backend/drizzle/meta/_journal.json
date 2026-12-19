@@ -148,6 +148,20 @@
       "when": 1797622168456,
       "tag": "0020_engagement_daily",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797683914380,
+      "tag": "0021_newsletter_briefings",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797683921391,
+      "tag": "0022_newsletter_opt_in",
+      "breakpoints": true
     }
   ]
 }

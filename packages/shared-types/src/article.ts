@@ -91,6 +91,13 @@ export const CorrectionSchema = z.object({
 });
 export type Correction = z.infer<typeof CorrectionSchema>;
 
+export const CorrectionsQuerySchema = z
+  .object({ language: LanguageSchema.default(DEFAULT_LANGUAGE) })
+  .strict();
+export const CorrectionsFeedSchema = z.object({
+  data: z.array(CorrectionSchema.extend({ slug: z.string(), title: z.string() })),
+});
+
 /** Payload to append a correction to an article. */
 export const CorrectionInputSchema = z.object({
   text: z
@@ -169,6 +176,13 @@ export const ArticleInputSchema = z.object({
     .describe(
       'The id of an existing article this one is a translation of — another language edition of the SAME story. Links the two so readers can switch editions and search engines see them as alternates. A story has at most one article per language.',
     ),
+  translationOfUpdatedAt: z
+    .string()
+    .datetime()
+    .optional()
+    .describe(
+      'When creating a translation, pass the original article’s updatedAt to reject a stale translation if the original was edited or withdrawn during review.',
+    ),
 });
 export type ArticleInput = z.infer<typeof ArticleInputSchema>;
 
@@ -182,15 +196,28 @@ export const TranslationRefSchema = z.object({
 export type TranslationRef = z.infer<typeof TranslationRefSchema>;
 
 /** Partial payload to update an article. */
-export const ArticleUpdateSchema = ArticleInputSchema.partial().extend({
-  heroImage: HeroImageSchema.nullable()
-    .optional()
-    .describe('Omit to keep the hero image. Send null to remove it.'),
-});
+export const ArticleUpdateSchema = ArticleInputSchema.omit({ translationOfUpdatedAt: true })
+  .partial()
+  .extend({
+    correction: CorrectionInputSchema.optional().describe(
+      'Append this public correction in the same transaction as the related edits.',
+    ),
+    expectedUpdatedAt: z
+      .string()
+      .datetime()
+      .optional()
+      .describe('Reject the edit if the article has changed since this version.'),
+    heroImage: HeroImageSchema.nullable()
+      .optional()
+      .describe('Omit to keep the hero image. Send null to remove it.'),
+  });
 export type ArticleUpdate = z.infer<typeof ArticleUpdateSchema>;
 
 /** Full article DTO returned by the API (dates as ISO strings, `id` not `_id`). */
-export const ArticleSchema = ArticleInputSchema.omit({ translationOf: true }).extend({
+export const ArticleSchema = ArticleInputSchema.omit({
+  translationOf: true,
+  translationOfUpdatedAt: true,
+}).extend({
   id: z.string(),
   slug: z.string(),
   /** Shared by every language edition of the same story (optional: older API responses lack it). */
@@ -291,3 +318,13 @@ export function readingMinutes(markdown: string): number {
   const words = markdown.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
   return Math.max(1, Math.round(words / WORDS_PER_MINUTE));
 }
+
+/** Only the date and changed public fields. Never expose stored snapshots to readers. */
+export const StoryChangesSchema = z.object({
+  data: z.array(
+    z.object({
+      at: z.string().datetime(),
+      fields: z.array(z.enum(['headline', 'body', 'photo'])),
+    }),
+  ),
+});

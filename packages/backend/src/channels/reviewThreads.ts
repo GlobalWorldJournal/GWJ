@@ -3,7 +3,7 @@
  * constitutes rejection. Normal outbox retries stay conservative. */
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import { z } from 'zod';
-import { isFeaturedWithPhoto } from '@gwj/shared-types';
+import { socialSelection } from './socialSelection';
 import { getDb } from '../db/client';
 import { RECORD_ID_PATTERN } from '../db/ids';
 import {
@@ -98,7 +98,7 @@ export async function reviewThreads(
     now.getTime() - job.createdAt.getTime() < WAIT_MS ||
     article.status !== 'published' ||
     article.language !== language ||
-    !isFeaturedWithPhoto(article)
+    !socialSelection(env, language, 'threads').shouldPublish(article)
   )
     return { outcome: 'article-ineligible' };
   const english = language === 'en';

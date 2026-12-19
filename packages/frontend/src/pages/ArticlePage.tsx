@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { ReadingTools } from '../components/ReadingTools';
 import { Navigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { categorySlug, metaProfilesFor, type Category, type Language } from '@gwj/shared-types';
@@ -9,7 +11,9 @@ import { articleMeta } from '../lib/pageMeta';
 import { readerSiteUrl, usePageMeta } from '../lib/usePageMeta';
 import { Kicker } from '../components/Kicker';
 import { Byline } from '../components/Byline';
-import { ArticleBody } from '../components/ArticleBody';
+import { isCurrentLive } from '@gwj/shared-types';
+import { StoryChanges } from '../components/StoryChanges';
+import { EditorialStory } from '../components/EditorialStory';
 import {
   CorrectionsNote,
   PreferredSourceLink,
@@ -35,6 +39,7 @@ import { NotFound } from './NotFound';
 const RELATED_LIMIT = 6;
 const AUTHOR_LIMIT = 4;
 const POOL_LIMIT = 50;
+const LIVE_REFRESH_MS = 60_000;
 
 /** Same-category, same-edition stories, fetched only once the article resolves. */
 function useCategoryArticles(category: Category | undefined, lang: Language) {
@@ -49,6 +54,7 @@ function useCategoryArticles(category: Category | undefined, lang: Language) {
 export function ArticlePage() {
   const { slug } = useParams<{ slug: string }>();
   const { lang, t } = useLang();
+  const [focusId, setFocusId] = useState<string>();
 
   const { data, isPending, isError, error } = useQuery({
     queryKey: ['article', slug],
@@ -59,11 +65,14 @@ export function ArticlePage() {
       return getArticle(slug, signal);
     },
     enabled: Boolean(slug),
+    refetchInterval: ({ state }) =>
+      state.data && isCurrentLive(state.data) ? LIVE_REFRESH_MS : false,
   });
 
   // These run in parallel with (and never block) the article query. The hooks
   // are always called; the queries self-gate via `enabled`/derived inputs.
-  const story = isError ? undefined : data;
+  const unavailable = error instanceof ApiRequestError && error.status >= 400 && error.status < 500;
+  const story = isError && (unavailable || data?.kicker !== 'GWJ Live') ? undefined : data;
   usePageMeta(story ? articleMeta(story) : null, story);
   const editionQuery = useEditionArticles(lang);
   const categoryQuery = useCategoryArticles(data?.category, lang);
@@ -81,14 +90,15 @@ export function ArticlePage() {
     );
   }
 
-  if (isError) {
+  if (!story) {
     if (error instanceof ApiRequestError && error.status === 404) {
       return <NotFound />;
     }
     return <StatusMessage title={t('loadingError')} detail={t('tryAgain')} />;
   }
 
-  const article = data;
+  const article = story;
+  const focused = focusId === article.id;
   // Mirror the worker's redirect for an old slug or the wrong edition prefix.
   if (article.slug !== slug || article.language !== lang) {
     return <Navigate to={localizePath(article.language, `/article/${article.slug}`)} replace />;
@@ -135,9 +145,9 @@ export function ArticlePage() {
     ) : null;
 
   return (
-    <PageWithRail exclude={article.id} bottom={moreInCategory}>
+    <PageWithRail exclude={article.id} bottom={moreInCategory} focused={focused}>
       <article className="min-w-0">
-        <header className={article.heroImage ? undefined : 'border-b border-rule pb-4'}>
+        <header>
           {article.kicker ? <Kicker className="mb-2 block">{article.kicker}</Kicker> : null}
           <h1 className="headline text-3xl text-ink sm:text-4xl md:text-5xl">{article.title}</h1>
           {article.deck ? (
@@ -155,6 +165,13 @@ export function ArticlePage() {
             showPortrait
           />
         </header>
+        <ReadingTools
+          key={`${article.id}:${article.updatedAt}`}
+          article={article}
+          bodyRef={bodyRef}
+          focused={focused}
+          onFocusChange={(on) => setFocusId(on ? article.id : undefined)}
+        />
 
         {article.heroImage ? (
           <figure className="mt-5">
@@ -176,79 +193,87 @@ export function ArticlePage() {
 
         {/* The headline and lead image align with the grid. Limit only the reading measure. */}
         <div className="mx-auto mt-5 max-w-[680px]">
+          {isError ? (
+            <p role="status" className="mb-3 text-accent">
+              {t('loadingError')} {t('tryAgain')}
+            </p>
+          ) : null}
           <div ref={bodyRef}>
-            <ArticleBody markdown={article.body} />
+            <EditorialStory key={article.id} article={article} />
           </div>
 
           <CorrectionsNote corrections={article.corrections ?? []} />
-          {topics.length > 0 ? (
-            <nav aria-labelledby="related-coverage" className="mt-5">
-              <h2 id="related-coverage" className="label text-xs text-accent">
-                {t('relatedCoverage')}
-              </h2>
-              <ul className="divide-y divide-rule">
-                {topics.map((item) => (
-                  <li key={item.id}>
-                    <LocaleLink
-                      to={`/article/${item.slug}`}
-                      className="block py-2 font-body font-bold leading-snug hover:text-accent"
-                    >
-                      {item.title}
-                    </LocaleLink>
-                  </li>
-                ))}
-              </ul>
-            </nav>
-          ) : null}
-          <TopicTags tags={article.tags} />
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-rule pt-2">
-            <ShareBar
-              title={article.title}
-              url={new URL(
-                localizePath(article.language, `/article/${article.slug}`),
-                readerSiteUrl(),
-              ).toString()}
+          <StoryChanges key={article.id} article={article} />
+          <div hidden={focused}>
+            {topics.length > 0 ? (
+              <nav aria-labelledby="related-coverage" className="mt-5">
+                <h2 id="related-coverage" className="label text-xs text-accent">
+                  {t('relatedCoverage')}
+                </h2>
+                <ul className="divide-y divide-rule">
+                  {topics.map((item) => (
+                    <li key={item.id}>
+                      <LocaleLink
+                        to={`/article/${item.slug}`}
+                        className="block py-2 font-body font-bold leading-snug hover:text-accent"
+                      >
+                        {item.title}
+                      </LocaleLink>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            ) : null}
+            <TopicTags tags={article.tags} />
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-rule pt-2">
+              <ShareBar
+                title={article.title}
+                url={new URL(
+                  localizePath(article.language, `/article/${article.slug}`),
+                  readerSiteUrl(),
+                ).toString()}
+              />
+              <PreferredSourceLink />
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 font-label text-xs text-ink-soft">
+              <span>{t('followGWJ')}</span>
+              <a
+                href={profiles.instagram}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={t('onInstagram')}
+                className="inline-flex min-h-10 items-center gap-1.5 font-semibold text-ink hover:text-accent"
+              >
+                <InstagramIcon className="size-4" />
+                Instagram
+              </a>
+              <a
+                href={profiles.threads}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={t('onThreads')}
+                className="inline-flex min-h-10 items-center gap-1.5 font-semibold text-ink hover:text-accent"
+              >
+                <ThreadsIcon className="size-4" />
+                Threads
+              </a>
+            </div>
+
+            <NewsletterSignup
+              key={article.id}
+              className="mt-2 border-t border-rule pt-5"
+              onRequested={onRequested}
             />
-            <PreferredSourceLink />
-          </div>
-          <div className="flex flex-wrap items-center gap-x-4 font-label text-xs text-ink-soft">
-            <span>{t('followGWJ')}</span>
-            <a
-              href={profiles.instagram}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={t('onInstagram')}
-              className="inline-flex min-h-10 items-center gap-1.5 font-semibold text-ink hover:text-accent"
-            >
-              <InstagramIcon className="size-4" />
-              Instagram
-            </a>
-            <a
-              href={profiles.threads}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={t('onThreads')}
-              className="inline-flex min-h-10 items-center gap-1.5 font-semibold text-ink hover:text-accent"
-            >
-              <ThreadsIcon className="size-4" />
-              Threads
-            </a>
-          </div>
 
-          <NewsletterSignup
-            key={article.id}
-            className="mt-2 border-t border-rule pt-5"
-            onRequested={onRequested}
-          />
-
-          {byAuthor.length > 0 ? (
-            <section className="mt-6 border-t border-rule pt-5">
-              <h2 className="headline mb-3 text-lg text-ink">
-                {t('moreFrom', { x: article.author })}
-              </h2>
-              <StoryList articles={byAuthor} showDeck={false} />
-            </section>
-          ) : null}
+            {byAuthor.length > 0 ? (
+              <section className="mt-6 border-t border-rule pt-5">
+                <h2 className="headline mb-3 text-lg text-ink">
+                  {t('moreFrom', { x: article.author })}
+                </h2>
+                <StoryList articles={byAuthor} showDeck={false} />
+              </section>
+            ) : null}
+          </div>
         </div>
       </article>
     </PageWithRail>

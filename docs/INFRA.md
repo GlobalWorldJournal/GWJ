@@ -38,7 +38,11 @@ The SEO worker reads `API_BASE_URL` (`https://api.globalworldjournal.com`) and `
 
 ## Newsletter email (SES)
 
-The backend mails the double-opt-in confirmation and the daily briefing (07:00 in each edition's zone, `NEWSLETTER_TIME_ZONES`) as `newsletter@globalworldjournal.com` through Amazon SES in `us-west-2`; it sends only in production. Setup (done for production):
+The backend sends confirmation messages and briefings through Amazon SES in `us-west-2` as `newsletter@globalworldjournal.com` in production. Morning and evening briefings start at 07:00 and 19:00 in each edition’s zone (`NEWSLETTER_TIME_ZONES`). Each language and time slot has its own confirmation, delivery claim and unsubscribe link. The evening issue needs at least three eligible stories published since local noon.
+
+Migration 0021 keeps existing signups on mornings. It preserves email uniqueness and restricts signups to mornings during rollout. Apply 0022 only after all old tasks have drained. After independent signups start, do not restart an old sender that ignores the time slot. Disable newsletter delivery before any incompatible rollback.
+
+Production setup
 
 1. `terraform apply` creates the SES domain identity (DKIM + custom MAIL FROM `bounce.<domain>`) and the task role's `ses:SendEmail`.
 2. Cloudflare holds, all DNS-only: the three DKIM CNAMEs (`terraform output ses_dkim_records`), the MX and SPF TXT on `bounce.<domain>` (`ses_mail_from_records`) and a DMARC TXT at `_dmarc` (`v=DMARC1; p=none; adkim=s; aspf=s`). SES shows the identity as verified when they resolve.

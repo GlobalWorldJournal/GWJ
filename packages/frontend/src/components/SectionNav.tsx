@@ -4,6 +4,7 @@ import { CATEGORIES, categorySlug, type Category } from '@gwj/shared-types';
 import { useLang } from '../lib/i18n';
 import { LocaleLink, LocaleNavLink } from '../lib/locale';
 import { categoryLabel, subtopics } from '../lib/dictionary';
+import { BookmarkIcon } from './BookmarkIcon';
 import { SearchIcon } from './SearchIcon';
 import { useNewsletterAccepting } from '../lib/useNewsletterAccepting';
 
@@ -27,6 +28,9 @@ function SectionMenu({ compact }: { compact: boolean }) {
   const newsletterOpen = useNewsletterAccepting();
   const [expanded, setExpanded] = useState<Category | 'drawer' | null>(null);
   const drawerOpen = expanded === 'drawer';
+  function dismissDesktopMenu() {
+    if (!drawerOpen) setExpanded(null);
+  }
   const navRef = useRef<HTMLElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const topicRef = useRef<HTMLButtonElement>(null);
@@ -87,9 +91,7 @@ function SectionMenu({ compact }: { compact: boolean }) {
             <LocaleLink
               to="/"
               aria-label={t('homeLink')}
-              onMouseEnter={() => {
-                if (!drawerOpen) setExpanded(null);
-              }}
+              onMouseEnter={dismissDesktopMenu}
               className="col-start-2 row-start-1 flex min-h-11 items-center justify-self-center lg:col-start-1 lg:justify-self-start"
             >
               <img src="/brand/gwj.svg" width={491} height={310} alt="" className="h-7 w-auto" />
@@ -166,19 +168,30 @@ function SectionMenu({ compact }: { compact: boolean }) {
               </li>
             ) : null}
           </ul>
-          <LocaleNavLink
-            to="/search"
-            aria-label={t('search')}
-            title={t('search')}
-            onMouseEnter={() => {
-              if (!drawerOpen) setExpanded(null);
-            }}
-            className={({ isActive }) =>
-              `col-start-3 row-start-1 flex size-11 items-center justify-center justify-self-end transition-colors hover:text-accent ${activeClass(isActive)}`
-            }
-          >
-            <SearchIcon className="size-[1.125rem]" />
-          </LocaleNavLink>
+          <div className="col-start-3 row-start-1 flex justify-self-end">
+            <LocaleNavLink
+              to="/library"
+              aria-label={t('library')}
+              title={t('library')}
+              onMouseEnter={dismissDesktopMenu}
+              className={({ isActive }) =>
+                `flex size-11 items-center justify-center transition-colors hover:text-accent ${activeClass(isActive)}`
+              }
+            >
+              {({ isActive }) => <BookmarkIcon filled={isActive} />}
+            </LocaleNavLink>
+            <LocaleNavLink
+              to="/search"
+              aria-label={t('search')}
+              title={t('search')}
+              onMouseEnter={dismissDesktopMenu}
+              className={({ isActive }) =>
+                `flex size-11 items-center justify-center transition-colors hover:text-accent ${activeClass(isActive)}`
+              }
+            >
+              <SearchIcon className="size-[1.125rem]" />
+            </LocaleNavLink>
+          </div>
         </div>
         <div className="h-1.5 border-t-2 border-b border-ink" />
       </div>

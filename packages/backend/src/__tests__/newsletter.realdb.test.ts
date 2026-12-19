@@ -5,6 +5,7 @@ import { type Article, CATEGORIES, NEWSLETTER_TIME_ZONES } from '@gwj/shared-typ
 import { loadEnv, resetEnvCache, type Env } from '../env';
 import { buildApp } from '../app';
 import { getDb } from '../db/client';
+import { articles } from '../db/schema/articles';
 import { newsletterSubscribers } from '../db/schema/newsletterSubscribers';
 import { eq } from 'drizzle-orm';
 import { articleService } from '../services/articleService';
@@ -194,6 +195,68 @@ describe('confirming and unsubscribing', () => {
   });
 });
 
+describe('independent briefings', () => {
+  it('keeps language, confirmation and one-click removal scoped to one issue', async () => {
+    const email = 'reader@example.com';
+    await confirmed(email, 'es');
+    const morning = await rowFor(email);
+    expect(morning?.briefing).toBe('morning');
+    expect(await service.claimRecipients('es', '2026-12-19', 1, 'evening')).toEqual([]);
+    const evening = { email, language: 'es', briefing: 'evening' } as const;
+    const response = await request(app).post('/api/newsletter/subscribe/evening').send(evening);
+    expect(response.status).toBe(202);
+    expect(sent[1]?.text).toContain('Resumen de la noche');
+    expect(sent[1]?.text).toContain('/es/newsletter/confirm');
+    expect(await service.claimRecipients('es', '2026-12-19', 1, 'evening')).toEqual([]);
+    const token = tokenIn(sent[1]);
+    await service.confirm(token);
+    await service.subscribe({ ...evening, language: 'fr' });
+    expect(sent[2]?.text).toContain('Le point du soir');
+    expect(await service.claimRecipients('fr', '2026-12-19', 1, 'evening')).toEqual([]);
+    await service.confirm(tokenIn(sent[2]));
+    const results = await Promise.all([
+      service.claimRecipients('es', '2026-12-19', 1, 'evening'),
+      service.claimRecipients('es', '2026-12-19', 1, 'evening'),
+    ]);
+    expect(results.flat()).toHaveLength(1);
+    const es = results.flat()[0];
+    if (!es) throw new Error('Missing evening reader');
+    await service.unsubscribe(service.unsubscribeToken(es.id));
+    expect(await service.claimRecipients('es', '2026-12-20', 1, 'evening')).toEqual([]);
+    expect(await service.claimRecipients('fr', '2026-12-20', 1, 'evening')).toHaveLength(1);
+    const [original] = await service.claimRecipients('es', '2026-12-20', 1);
+    expect(original?.id).toBe(morning?.id);
+    expect(original?.consentAt).toEqual(morning?.consentAt);
+    await service.subscribe(evening);
+    await expect(service.confirm(token)).rejects.toThrow('not valid');
+    expect(await service.claimRecipients('es', '2026-12-20', 1, 'evening')).toEqual([]);
+  });
+
+  it('requires evening consent and never falls back to a morning enrollment', async () => {
+    const res = await request(app)
+      .post('/api/newsletter/subscribe/evening')
+      .send({ email: 'name@example.com', language: 'fr' });
+    expect(res.status).toBe(400);
+    expect(sent).toHaveLength(0);
+    expect(await rowFor('name@example.com')).toBeUndefined();
+    expect((await request(app).get('/api/newsletter/preview?briefing=weekly')).status).toBe(400);
+    const sample = await request(app).get('/api/newsletter/preview?language=fr&briefing=evening');
+    expect(sample.text).toContain('Le point du soir');
+    expect(sample.text).toContain('/fr/newsletters?briefing=evening');
+    expect(sample.text).not.toContain('token=');
+  });
+
+  it('reserves the confirmation cooldown atomically and releases it after a failed mail', async () => {
+    const input = { email: 'news@example.com', language: 'en', briefing: 'evening' } as const;
+    failFor = input.email;
+    await expect(service.subscribe(input)).rejects.toThrow('refused');
+    failFor = null;
+    await Promise.all([service.subscribe(input), service.subscribe(input)]);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.subject).toContain('Evening Briefing');
+  });
+});
+
 describe('claiming recipients', () => {
   it('hands each confirmed reader of an edition out once per issue date', async () => {
     await confirmed('a@example.com');
@@ -309,7 +372,9 @@ describe('sending the daily issue', () => {
       },
     };
     const now = morning();
-    expect(await sendDueIssues(options, now)).toEqual([{ language: 'en', sent: 2, failed: 0 }]);
+    expect(await sendDueIssues(options, now)).toEqual([
+      { language: 'en', briefing: 'morning', sent: 2, failed: 0 },
+    ]);
     expect(await sendDueIssues(options, now)).toEqual([]);
     expect(calls).toBe(1);
     expect(sent[0]?.html).toContain('Story en');
@@ -325,7 +390,7 @@ describe('sending the daily issue', () => {
     sent = [];
     const now = morning();
     const results = await sendDueIssues(deps(), now);
-    expect(results).toEqual([{ language: 'en', sent: 2, failed: 0 }]);
+    expect(results).toEqual([{ language: 'en', briefing: 'morning', sent: 2, failed: 0 }]);
     expect(sent.map((m) => m.to).sort()).toEqual(['a@example.com', 'b@example.com']);
     expect(sent[0]?.html).toContain('/article/');
     expect(sent[0]?.headers?.['List-Unsubscribe']).toContain(
@@ -333,6 +398,36 @@ describe('sending the daily issue', () => {
     );
     expect(await sendDueIssues(deps(), now)).toEqual([]);
     expect(sent).toHaveLength(2);
+  });
+
+  it('sends only post-noon stories at 19:00 local time to confirmed evening readers', async () => {
+    await confirmed('morning@example.com');
+    await service.subscribe({ email: 'evening@example.com', language: 'en', briefing: 'evening' });
+    await service.confirm(tokenIn(sent[1]));
+    sent = [];
+    await publishStories(4);
+    // New York in July. The morning-window story is one second before noon.
+    await getDb()
+      .update(articles)
+      .set({ publishedAt: new Date('2025-07-01T16:00:00Z') });
+    await getDb()
+      .update(articles)
+      .set({ publishedAt: new Date('2025-07-01T15:59:59Z') })
+      .where(eq(articles.title, 'Story en 3'));
+    expect(await sendDueIssues(deps(), new Date('2025-07-01T22:59:00Z'))).toEqual([]);
+    const now = new Date('2025-07-01T23:00:00Z');
+    expect(await sendDueIssues(deps(), now)).toEqual([
+      { language: 'en', briefing: 'evening', sent: 1, failed: 0 },
+    ]);
+    expect(await sendDueIssues(deps(), new Date('2025-07-02T00:30:00Z'))).toEqual([]);
+    expect(await sendDueIssues(deps(), new Date('2025-07-02T23:00:00Z'))).toEqual([]);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.to).toBe('evening@example.com');
+    expect(sent[0]?.subject).toStartWith('Evening Briefing');
+    expect(sent[0]?.html).toContain('Story en 0');
+    expect(sent[0]?.text).not.toContain('Story en 3');
+    expect(sent[0]?.text).not.toContain('Morning Briefing');
+    expect(sent[0]?.headers?.['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
   });
 
   it('sends nothing outside the window or with too few fresh stories', async () => {
@@ -353,7 +448,7 @@ describe('sending the daily issue', () => {
     sent = [];
     failFor = 'bad@example.com';
     const results = await sendDueIssues(deps(), morning());
-    expect(results).toEqual([{ language: 'en', sent: 1, failed: 1 }]);
+    expect(results).toEqual([{ language: 'en', briefing: 'morning', sent: 1, failed: 1 }]);
     expect(sent.map((m) => m.to)).toEqual(['good@example.com']);
   });
 });

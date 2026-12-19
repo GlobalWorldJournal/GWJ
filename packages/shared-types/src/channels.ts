@@ -34,10 +34,21 @@ export function metaProfilesFor(language: string) {
 export const { instagram: INSTAGRAM_PROFILE_URL, threads: THREADS_PROFILE_URL } =
   metaProfilesFor('en');
 
-export type SocialSelection = { featured: number; heroImage?: { url: string } | null };
+/** Conservative UTF-8 budget shared by the Threads worker and editor preview. */
+export const THREADS_POST_BYTE_LIMIT = 500;
+
+export type SocialSelection = {
+  featured: number;
+  heroImage?: { url: string } | null;
+  tags?: readonly string[];
+  firstPublishedAt?: string | Date | null;
+  publishedAt?: string | Date | null;
+};
 
 /** Shared by the editor, the outbox planner and each photo channel before submission. */
-export function isFeaturedWithPhoto(story: SocialSelection): boolean {
+export function isFeaturedWithPhoto(
+  story: Pick<SocialSelection, 'featured' | 'heroImage'>,
+): boolean {
   return story.featured > 0 && Boolean(story.heroImage?.url);
 }
 

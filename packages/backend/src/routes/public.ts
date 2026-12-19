@@ -3,6 +3,7 @@ import rateLimit from 'express-rate-limit';
 import {
   ActiveAdQuerySchema,
   CATEGORIES,
+  CorrectionsQuerySchema,
   categorySlug,
   InstagramFeedQuerySchema,
   PopularArticlesQuerySchema,
@@ -17,6 +18,8 @@ import {
   type TakedownRequestInput,
 } from '@gwj/shared-types';
 import { adCampaignService } from '../services/adCampaignService';
+import { storyChanges } from '../db/repositories/revisionRepository';
+import { correctionsFeed } from '../db/repositories/correctionsRepository';
 import { instagramFeed } from '../db/repositories/instagramFeedRepository';
 import { articleService } from '../services/articleService';
 import { takedownService } from '../services/takedownService';
@@ -53,6 +56,15 @@ export function createPublicRouter(): Router {
     if (req.method === 'GET') res.set('Cache-Control', PUBLIC_CACHE_CONTROL);
     next();
   });
+
+  router.get(
+    '/corrections',
+    validate(CorrectionsQuerySchema, 'query'),
+    async (req: Request, res: Response) => {
+      const { language } = req.validatedQuery as { language: Language };
+      res.set('Cache-Control', 'no-store').json(await correctionsFeed(language));
+    },
+  );
 
   router.get(
     '/instagram',
@@ -96,6 +108,12 @@ export function createPublicRouter(): Router {
   router.post('/articles/:id/view', viewLimiter, async (req: Request, res: Response) => {
     await articleService.recordView(requireParam(req, 'id'));
     res.status(204).end();
+  });
+
+  router.get('/articles/:slug/changes', async (req: Request, res: Response) => {
+    const changes = await storyChanges(requireParam(req, 'slug'));
+    if (!changes) throw new NotFoundError('Article not found');
+    res.set('Cache-Control', 'no-store').json(changes);
   });
 
   router.get('/articles/:slug', async (req: Request, res: Response) => {

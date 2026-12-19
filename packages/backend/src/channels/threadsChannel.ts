@@ -1,11 +1,12 @@
 import {
-  isFeaturedWithPhoto,
   articlePublicUrl,
+  THREADS_POST_BYTE_LIMIT,
   LanguageSchema,
   type Article,
   type Language,
 } from '@gwj/shared-types';
 import { z } from 'zod';
+import { socialSelection } from './socialSelection';
 import type { Env } from '../env';
 import {
   publicCardUrl,
@@ -17,7 +18,6 @@ import { DeliveryWait, type PublishChannel } from './types';
 import { checkEditionProfile, THREADS_GRAPH } from './metaIdentity';
 
 const GRAPH = THREADS_GRAPH;
-const POST_LIMIT = 500;
 const ALT_LIMIT = 1_000;
 const MIN_CONTAINER_AGE_MS = 30_000;
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -82,7 +82,7 @@ export function threadsTopic(tags: readonly string[], text: string): string | un
 function caption(article: Article, domain: string) {
   const url = `${articlePublicUrl(domain, article.language, article.slug)}?utm_source=threads`;
   if (/[?#@\\\s]/.test(domain)) throw new Error('Threads requires a public article domain');
-  const budget = POST_LIMIT - Buffer.byteLength(`\n\n${url}`);
+  const budget = THREADS_POST_BYTE_LIMIT - Buffer.byteLength(`\n\n${url}`);
   if (budget < 4) throw new Error('Threads article URL exceeds post budget');
   const title = article.title.trim();
   const deck = article.deck?.trim();
@@ -177,11 +177,12 @@ function threadsChannel(
   upload: CardStore,
   render: typeof renderArticleCard,
 ): PublishChannel {
+  const policy = socialSelection(env, language, 'threads');
   return {
     name: `threads:${language}`,
     platform: 'threads',
     usesCheckpoints: true,
-    shouldPublish: isFeaturedWithPhoto,
+    ...policy,
     servesLanguage: (edition) => edition === language,
     isEnabled: () => Boolean(account),
     checkConnection:
@@ -202,30 +203,31 @@ function threadsChannel(
       if (state?.submitted) {
         return { accountId, language, mediaId: await recoverMediaId(account, state.containerId) };
       }
-      if (!isFeaturedWithPhoto(article)) return;
+      if (!policy.shouldPublish(article)) return;
       if (!checkpoint) throw new Error('Threads publishing requires a durable outbox');
       // An edited story can safely replace a container that was never submitted.
       if (!state || state.revision !== article.updatedAt) {
         const message = caption(article, env.FEDIVERSE_DOMAIN);
-        let imageUrl: string;
-        try {
-          const jpeg = await render(article, env.CDN_BASE_URL);
-          const stored = await upload.storeImage(
-            jpeg,
-            'threads-card.jpg',
-            'image/jpeg',
-            SOCIAL_CARD_PREFIX,
-          );
-          imageUrl = publicCardUrl(stored.url, env.CDN_BASE_URL);
-        } catch {
-          throw new Error('Threads could not prepare the article card');
+        const { alt_text: altText, ...copy } = message;
+        const fields: Record<string, string> = { media_type: 'TEXT', ...copy };
+        if (article.heroImage?.url) {
+          try {
+            const jpeg = await render(article, env.CDN_BASE_URL);
+            const stored = await upload.storeImage(
+              jpeg,
+              'threads-card.jpg',
+              'image/jpeg',
+              SOCIAL_CARD_PREFIX,
+            );
+            fields.media_type = 'IMAGE';
+            fields.is_carousel_item = 'false';
+            fields.image_url = publicCardUrl(stored.url, env.CDN_BASE_URL);
+            fields.alt_text = altText;
+          } catch {
+            throw new Error('Threads could not prepare the article card');
+          }
         }
-        const container = await graph(account, 'create', 'POST', `/${accountId}/threads`, {
-          media_type: 'IMAGE',
-          is_carousel_item: 'false',
-          image_url: imageUrl,
-          ...message,
-        });
+        const container = await graph(account, 'create', 'POST', `/${accountId}/threads`, fields);
         // Measure from the creation response, even if this batch started much earlier.
         const publishAfter = Date.now() + MIN_CONTAINER_AGE_MS;
         state = {

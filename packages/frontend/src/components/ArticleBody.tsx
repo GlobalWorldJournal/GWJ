@@ -1,9 +1,15 @@
+import { useMemo } from 'react';
+import type { Language } from '@gwj/shared-types';
+import { exploreTable } from '../lib/dataTables';
+import { DataTable } from './DataTable';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 interface ArticleBodyProps {
   /** Article body as GitHub-flavored Markdown. */
   markdown: string;
+  dataStory?: boolean;
+  language?: Language;
 }
 
 /**
@@ -14,13 +20,48 @@ interface ArticleBodyProps {
  * Uses react-markdown's default safe rendering — raw HTML is NOT enabled
  * (no rehype-raw), so author-supplied HTML is treated as text.
  */
-export function ArticleBody({ markdown }: ArticleBodyProps) {
+export function ArticleBody({ markdown, dataStory = false, language = 'en' }: ArticleBodyProps) {
+  const components = useMemo<Components>(() => {
+    if (!dataStory) return MARKDOWN_COMPONENTS;
+    return {
+      ...MARKDOWN_COMPONENTS,
+      table: ({ node, children }) => {
+        const start = node?.position?.start.offset;
+        const end = node?.position?.end.offset;
+        const data =
+          start !== undefined && end !== undefined
+            ? exploreTable(markdown.slice(start, end), language)
+            : null;
+        return (
+          <>
+            {data ? <DataTable data={data} lang={language} /> : null}
+            <ArticleTable label={data?.tableLabel}>{children}</ArticleTable>
+          </>
+        );
+      },
+    };
+  }, [dataStory, language, markdown]);
   return (
     <div className="prose-article font-body text-[1.125rem] leading-[1.7] text-ink [&>:first-child]:mt-0 [&>:last-child]:mb-0">
-      <Markdown remarkPlugins={[remarkGfm]} skipHtml components={MARKDOWN_COMPONENTS}>
+      <Markdown remarkPlugins={[remarkGfm]} skipHtml components={components}>
         {markdown}
       </Markdown>
     </div>
+  );
+}
+
+function ArticleTable({ children, label }: { children?: React.ReactNode; label?: string }) {
+  return (
+    <section
+      className="my-5 overflow-x-auto focus-visible:outline-offset-[-2px]"
+      aria-label={label}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: horizontal scrolling must be keyboard-accessible (WCAG 2.1.1).
+      tabIndex={0}
+    >
+      <table className="w-full text-left text-base [&_td]:p-2 [&_th]:min-w-24 [&_th]:p-2 [&_tr]:border-b [&_tr]:border-rule [&_tr>:first-child]:sticky [&_tr>:first-child]:left-0 [&_tr>:first-child]:bg-paper">
+        {children}
+      </table>
+    </section>
   );
 }
 
@@ -49,13 +90,7 @@ const MARKDOWN_COMPONENTS: Components = {
       </figure>
     );
   },
-  table: ({ children }) => (
-    <div className="my-5 overflow-x-auto">
-      <table className="w-full text-left text-base [&_td]:p-2 [&_th]:min-w-32 [&_th]:p-2 [&_tr]:border-b [&_tr]:border-rule">
-        {children}
-      </table>
-    </div>
-  ),
+  table: ArticleTable,
   a: ({ href, children }) => (
     <a
       href={href}

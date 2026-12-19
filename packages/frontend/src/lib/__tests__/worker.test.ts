@@ -860,3 +860,15 @@ describe('worker locale parsing', () => {
     );
   });
 });
+
+describe('Reader library', () => {
+  it.each(SUPPORTED_LANGUAGES)(
+    'serves %s without indexing or fetching personal data',
+    async (lang) => {
+      const response = await get(`${localePrefix(lang)}/library`);
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain('name="robots" content="noindex"');
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+});

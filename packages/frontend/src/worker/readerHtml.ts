@@ -94,7 +94,7 @@ function correctionsAndTopics(story: PublicArticle) {
     .join(' · ');
   return (
     (notes
-      ? `<section class="mt-6 border-t border-rule pt-4"><h2 class="label text-xs">${translate(lang, 'corrections')}</h2><ul>${notes}</ul></section>`
+      ? `<section class="mt-6 border-t border-rule pt-4"><h2 id="corrections-heading" class="label text-xs">${translate(lang, 'corrections')}</h2><ul>${notes}</ul></section>`
       : '') +
     (topics
       ? `<nav class="mt-5 text-sm" aria-label="${translate(lang, 'topics')}">${topics}</nav>`
@@ -154,7 +154,10 @@ export function articleContentHtml(
       `<time datetime="${updatedAt}">${escapeHtml(translate(lang, 'updated', { x: formatDateTime(updatedAt, lang) }))}</time>`,
     );
   }
-  parts.push('</div></header>');
+  // Reserve the reading toolbar's height until the browser can offer local actions.
+  parts.push(
+    '</div></header><div aria-hidden="true" class="mt-3 h-12 border-y border-rule sm:h-11"></div>',
+  );
   if (hero && heroImage) {
     parts.push(
       `<div class="mt-5"><figure>${photo(article, hero, true)}` +
@@ -166,7 +169,7 @@ export function articleContentHtml(
   }
   parts.push(`<div class="mx-auto mt-5 max-w-[680px]">
       <div class="prose-article font-body text-[1.125rem] leading-[1.7] text-ink [&_a]:underline [&_h2]:text-2xl [&_h3]:text-xl [&_ol]:list-decimal [&_ul]:list-disc">
-        ${markdownToHtml(article.body)}
+        ${markdownToHtml(article.body, article.kicker === 'GWJ Data')}
       </div>
       ${correctionsAndTopics(article)}
       ${nextStories(article, pool)}
