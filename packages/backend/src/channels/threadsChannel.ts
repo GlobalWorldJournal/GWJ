@@ -187,9 +187,9 @@ function threadsChannel(
     isEnabled: () => Boolean(account),
     checkConnection:
       language === 'en' || language === 'es'
-        ? () =>
+        ? (report) =>
             (language === 'en' ? env.THREADS_ENABLED : env.THREADS_ENABLED_ES) === true
-              ? checkEditionProfile('threads', account, language)
+              ? checkEditionProfile('threads', account, language, report)
               : Promise.resolve('disabled')
         : undefined,
     // Threads offers no edit of an existing image post. Never repost on an article edit.

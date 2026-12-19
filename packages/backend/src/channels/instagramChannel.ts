@@ -196,11 +196,12 @@ function buildInstagramChannel(
     isEnabled: () => Boolean(account),
     checkConnection:
       language === 'en' || language === 'es'
-        ? () =>
+        ? (report) =>
             checkEditionProfile(
               account?.unifiedLogin ? 'instagram-unified' : 'instagram',
               account,
               language,
+              report,
             )
         : undefined,
     async publish(article, { pending, checkpoint }) {

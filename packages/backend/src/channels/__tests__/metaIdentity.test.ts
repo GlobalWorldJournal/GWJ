@@ -181,3 +181,41 @@ describe('edition account verification', () => {
     expect(await checkEditionProfile('threads', grant, 'en')).toBe('unverified');
   });
 });
+
+it('keeps diagnostic codes private and never echoes provider details or errors', async () => {
+  const env = {
+    INSTAGRAM_ACCOUNT_ID: grant.accountId,
+    INSTAGRAM_ACCESS_TOKEN: grant.token,
+    THREADS_ENABLED: true,
+    THREADS_USER_ID: '456',
+    THREADS_ACCESS_TOKEN: 'test-thread',
+  } as Env;
+  const upload = { storeImage: mock(async () => ({ url: 'unused', variants: [] })) };
+  const channels = [...instagramChannels(env, upload), ...threadsChannels(env, upload)];
+  const failure = {
+    error: { code: 190, error_subcode: 463, message: grant.token, fbtrace_id: 'private' },
+  };
+  graph
+    .mockResolvedValueOnce(Response.json(failure, { status: 400 }))
+    .mockRejectedValueOnce(new Error(grant.token));
+  const diagnostics = {};
+  const results = await metaProfileStatus(channels, diagnostics);
+  expect(results).toEqual({
+    instagram: 'unverified',
+    threads: 'unverified',
+    es: { instagram: 'missing_credentials', threads: 'disabled' },
+  });
+  expect(JSON.parse(JSON.stringify(diagnostics))).toEqual({
+    'instagram:en': { reason: 'provider', status: 400, code: 190, subcode: 463 },
+    'threads:en': { reason: 'network' },
+  });
+  expect(upload.storeImage).not.toHaveBeenCalled();
+  graph
+    .mockResolvedValueOnce(Response.json({ error: { code: grant.token } }, { status: 403 }))
+    .mockResolvedValueOnce(Response.json({ username: grant.token }));
+  await metaProfileStatus(channels, diagnostics);
+  expect(JSON.parse(JSON.stringify(diagnostics))).toEqual({
+    'instagram:en': { reason: 'provider', status: 403 },
+    'threads:en': { reason: 'profile_schema', status: 200 },
+  });
+});

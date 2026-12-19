@@ -58,6 +58,20 @@ export type ConnectionState =
   | 'unverified'
   | 'verified';
 
+// Only the private one-shot collects diagnostic codes. Do not pass upstream
+// messages, headers, identifiers, request URLs, or credentials through it.
+const errorNumber = z.number().int().min(0).max(2_147_483_647).optional();
+const graphFailure = z.object({
+  error: z.object({ code: errorNumber, error_subcode: errorNumber }),
+});
+type CheckFailure = {
+  reason: 'provider' | 'unexpected_json' | 'profile_schema' | 'assignments' | 'timeout' | 'network';
+  status?: number;
+  code?: number;
+  subcode?: number;
+};
+export type ConnectionReport = (failure: CheckFailure) => void;
+
 /**
  * Verify the identity behind the actual grant, not a public username search.
  * Facebook's /me is the Page when using a Page token. Limit the result to a
@@ -68,9 +82,15 @@ export async function checkEditionProfile(
   platform: keyof typeof checks,
   account: Grant | undefined,
   edition: MetaEdition,
+  report?: ConnectionReport,
 ): Promise<ConnectionState> {
   if (!account) return 'missing_credentials';
   const { uri } = checks[platform];
+  let status: number | undefined;
+  const reject = (failure: CheckFailure): ConnectionState => {
+    report?.(failure);
+    return 'unverified';
+  };
   try {
     const response = await fetch(uri, {
       method: 'GET',
@@ -78,23 +98,48 @@ export async function checkEditionProfile(
       signal: AbortSignal.timeout(READ_TIMEOUT_MS),
       redirect: 'error',
     });
-    if (!response.ok) return 'unverified';
+    status = response.status;
+    if (!response.ok && !report) return 'unverified';
     const data: unknown = await response.json();
-    if (data && typeof data === 'object' && 'error' in data) return 'unverified';
-    if (platform === 'instagram-unified') return verifyAssignments(data, account, edition);
+    if (!response.ok || (data && typeof data === 'object' && 'error' in data)) {
+      const error = graphFailure.safeParse(data).data?.error;
+      return reject({
+        reason: 'provider',
+        status,
+        code: error?.code,
+        subcode: error?.error_subcode,
+      });
+    }
+    if (platform === 'instagram-unified') {
+      const result = verifyAssignments(data, account, edition);
+      return result === 'unverified' ? reject({ reason: 'assignments', status }) : result;
+    }
     const actual = checks[platform].schema.parse(data);
     const handle = actual.username.toLowerCase();
     return actual.id === account.accountId && handle === metaProfilesFor(edition).username
       ? 'verified'
       : 'wrong_account';
-  } catch {
-    return 'unverified';
+  } catch (error) {
+    if (error instanceof z.ZodError) return reject({ reason: 'profile_schema', status });
+    if (error instanceof SyntaxError) return reject({ reason: 'unexpected_json', status });
+    const timeout =
+      error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+    return reject({ reason: timeout ? 'timeout' : 'network', status });
   }
 }
 
-export async function metaProfileStatus(channels: readonly PublishChannel[]) {
-  const check = (name: string) =>
-    channels.find((c) => c.name === name)?.checkConnection?.() ?? 'disabled';
+export async function metaProfileStatus(
+  channels: readonly PublishChannel[],
+  diagnostics?: Record<string, CheckFailure>,
+) {
+  const check = (name: string) => {
+    const report: ConnectionReport | undefined = diagnostics
+      ? (failure) => {
+          diagnostics[name] = failure;
+        }
+      : undefined;
+    return channels.find((c) => c.name === name)?.checkConnection?.(report) ?? 'disabled';
+  };
   const edition = async (language: MetaEdition) => {
     const [instagram, threads] = await Promise.all([
       check(`instagram:${language}`),
