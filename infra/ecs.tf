@@ -30,7 +30,7 @@ resource "aws_ecs_task_definition" "backend" {
     image        = "${aws_ecr_repository.app["gwj-backend"].repository_url}:latest"
     essential    = true
     portMappings = [{ containerPort = 4000, protocol = "tcp" }]
-    environment = [
+    environment = concat([
       { name = "NODE_ENV", value = "production" },
       { name = "PORT", value = "4000" },
       { name = "AWS_REGION", value = var.region },
@@ -41,7 +41,9 @@ resource "aws_ecs_task_definition" "backend" {
       { name = "THREADS_ENABLED", value = tostring(contains(var.threads_editions, "en")) },
       { name = "THREADS_ENABLED_ES", value = tostring(contains(var.threads_editions, "es")) },
       { name = "THREADS_ENABLED_FR", value = tostring(contains(var.threads_editions, "fr")) },
-    ]
+      ], var.social_publishing_rules == "" ? [] : [
+      { name = "SOCIAL_PUBLISHING_RULES", value = var.social_publishing_rules },
+    ])
     secrets = concat([
       { name = "DATABASE_URL", valueFrom = aws_ssm_parameter.database_url.arn },
       { name = "JWT_SECRET", valueFrom = aws_ssm_parameter.jwt_secret.arn },

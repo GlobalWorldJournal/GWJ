@@ -220,6 +220,7 @@ describe('GWJ API', () => {
     const en = newRecordId();
     const es = newRecordId();
     const draft = newRecordId();
+    const correction = { at: new Date().toISOString(), text: 'A date was corrected.' };
     const removed = newRecordId();
     await db.insert(articles).values(
       [en, es, draft].map((id) => ({
@@ -231,6 +232,7 @@ describe('GWJ API', () => {
         category: 'World' as const,
         author: 'A writer',
         body: 'Private body',
+        corrections: [correction],
         status: id === draft ? ('draft' as const) : ('published' as const),
         publishedAt: id === draft ? null : new Date(),
       })),
@@ -266,11 +268,13 @@ describe('GWJ API', () => {
     ]);
     const ref = { mediaId: '92345678901234567', accountId: '7654321', token: 'Secret token' };
     await db.insert(articleChannelPosts).values([
-      { articleId: en, channel: 'instagram:en', ref },
+      { articleId: en, channel: 'instagram:en', ref, createdAt: new Date(0) },
+      { articleId: draft, channel: 'instagram:en', ref, createdAt: new Date(0) },
       {
         articleId: es,
         channel: 'instagram-story:es',
         ref: { ...ref, story: true, language: 'es' },
+        createdAt: next,
       },
       {
         articleId: en,
@@ -317,6 +321,15 @@ describe('GWJ API', () => {
         confirmedAt: done.updatedAt.toISOString(),
       }),
     ]);
+    expect(result.body.corrections).toBeUndefined();
+    const review = await request(app)
+      .get(`${path}?corrections=1`)
+      .set('Authorization', authorization)
+      .expect('Cache-Control', 'no-store')
+      .expect(200);
+    expect(SocialDeliveriesSchema.parse(review.body).corrections).toEqual([
+      { channel: 'instagram', language: 'en', path: '/article/live', title: 'Live', correction },
+    ]);
     for (const sensitive of [
       en,
       es,
@@ -330,6 +343,7 @@ describe('GWJ API', () => {
       '_pendingDeliveryId',
     ]) {
       expect(result.text.toLowerCase()).not.toContain(sensitive.toLowerCase());
+      expect(review.text.toLowerCase()).not.toContain(sensitive.toLowerCase());
     }
     await db.update(users).set({ role: 'editor' });
     await request(app).get(path).set('Authorization', authorization).expect(403);
@@ -612,6 +626,35 @@ describe('GWJ API', () => {
       .send({ ...validArticle(), title: 'Otra', language: 'es', translationOf: en.body.id });
     expect(clash.status).toBe(409);
     expect(clash.body.error).toMatch(/already has an edition in es/);
+  });
+
+  it('refuses a delayed translation of an edited original without reserving its edition', async () => {
+    const auth = { authorization: `Bearer ${await loginToken()}` };
+    const create = (payload: object) =>
+      request(app).post('/api/admin/articles').set(auth).send(payload);
+    const en = await create({ ...validArticle(), status: 'published' }).expect(201);
+    const es = {
+      ...validArticle(),
+      title: 'Los mercados avanzan',
+      language: 'es',
+      status: 'published',
+      translationOfUpdatedAt: en.body.updatedAt,
+    };
+    await create(es).expect(400);
+    const current = await request(app)
+      .patch(`/api/admin/articles/${en.body.id}`)
+      .set(auth)
+      .send({ title: 'Markets close higher after a choppy session' })
+      .expect(200);
+    const stale = await create({ ...es, translationOf: en.body.id }).expect(409);
+    expect(stale.body.error).toContain('original changed');
+    const created = await create({
+      ...es,
+      translationOf: en.body.id,
+      translationOfUpdatedAt: current.body.updatedAt,
+    }).expect(201);
+    expect(created.body.translationGroupId).toBe(en.body.translationGroupId);
+    expect(created.body).not.toHaveProperty('translationOfUpdatedAt');
   });
 
   it('records the logged-in admin as the author of each change, and restores over HTTP', async () => {
@@ -1081,4 +1124,34 @@ describe('Newsroom users and roles', () => {
     expect((await login(ADMIN_USERNAME, ADMIN_PASSWORD)).status).toBe(401);
     expect((await login(ADMIN_USERNAME, 'a-brand-new-password')).status).toBe(200);
   });
+});
+
+it('lists dated public corrections in the selected edition and excludes drafts and private fields', async () => {
+  const token = await loginToken();
+  for (const [language, status] of [
+    ['es', 'published'],
+    ['es', 'draft'],
+    ['en', 'published'],
+  ] as const) {
+    const story = await request(app)
+      .post('/api/admin/articles')
+      .set('authorization', `Bearer ${token}`)
+      .send({ ...validArticle(), title: `Vote ${language} ${status}`, language, status });
+    expect(story.status).toBe(201);
+    await request(app)
+      .post(`/api/admin/articles/${story.body.id}/corrections`)
+      .set('authorization', `Bearer ${token}`)
+      .send({ text: 'Ayer.' })
+      .expect(200);
+  }
+  const feed = await request(app).get('/api/corrections?language=es').expect(200);
+  expect(feed.body.data).toEqual([
+    {
+      slug: 'vote-es-published',
+      title: 'Vote es published',
+      text: 'Ayer.',
+      at: expect.any(String),
+    },
+  ]);
+  await request(app).get('/api/corrections?language=de').expect(400);
 });

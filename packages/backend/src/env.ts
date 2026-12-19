@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { socialPublishingRules } from './channels/socialSelection';
 import { TELEGRAM_CHANNEL_HANDLE, TELEGRAM_CHANNEL_HANDLE_ES } from '@gwj/shared-types';
 
 /**
@@ -171,6 +172,9 @@ const EnvSchema = z.object({
   FACEBOOK_PAGE_TOKEN: outOfBandSecret,
   FACEBOOK_PAGE_ID_ES: outOfBandSecret,
   FACEBOOK_PAGE_TOKEN_ES: outOfBandSecret,
+
+  // Omitted policies preserve existing featured/photo selection, per destination.
+  SOCIAL_PUBLISHING_RULES: socialPublishingRules,
 
   // --- Instagram distribution channels ---
   // Unified Login takes precedence over Page grants, per edition.

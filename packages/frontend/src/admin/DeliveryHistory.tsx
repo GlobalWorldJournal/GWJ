@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { metaProfilesFor, SOCIAL_DELIVERY_LIMIT, type SocialDelivery } from '@gwj/shared-types';
 import { getSocialDeliveries } from '../lib/api';
+import { TelegramDigest } from './TelegramDigest';
 
 const FORMATS: Record<SocialDelivery['channel'], string> = {
   instagram: 'Instagram feed',
@@ -103,10 +104,10 @@ export function DeliveryHistory({ token }: { token: string }) {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
-  const matching =
-    history.data?.data.filter(
-      (row) => (!format || row.channel === format) && (!edition || row.language === edition),
-    ) ?? [];
+  const matches = (row: Pick<SocialDelivery, 'channel' | 'language'>) =>
+    (!format || row.channel === format) && (!edition || row.language === edition);
+  const matching = history.data?.data.filter(matches) ?? [];
+  const corrections = history.data?.corrections?.filter(matches) ?? [];
   const recent = matching.filter(
     (row) => history.dataUpdatedAt - Date.parse(row.confirmedAt ?? row.createdAt) < DAY_MS,
   );
@@ -158,6 +159,48 @@ export function DeliveryHistory({ token }: { token: string }) {
           Refresh deliveries
         </button>
       </div>
+      {!history.isError && corrections.length > 0 ? (
+        <section className="my-3 border-t-2 border-accent pt-2" aria-label="Corrections to review">
+          <h3 className="font-semibold text-accent">
+            Check {corrections.length} social {corrections.length === 1 ? 'post' : 'posts'} after
+            corrections
+          </h3>
+          <p className="mt-1 text-ink-soft">
+            Up to {SOCIAL_DELIVERY_LIMIT} posts across all dates. Compare the latest note with the
+            original post. Instagram and Threads require manual review.
+          </p>
+          <ul className="max-h-60 divide-y divide-rule overflow-y-auto pr-1">
+            {corrections.map(({ channel, language, path, title, correction }) => {
+              const profile = metaProfilesFor(language);
+              return (
+                <li key={`${channel}:${language}:${path}`} className="py-2">
+                  <a
+                    href={channel === 'threads' ? profile.threads : profile.instagram}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold underline underline-offset-2 hover:text-accent"
+                  >
+                    {FORMATS[channel]} · @{profile.username}
+                  </a>
+                  {' · '}
+                  <time dateTime={correction.at}>
+                    {dateFormat.format(new Date(correction.at))} UTC
+                  </time>
+                  <a
+                    href={path}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-1 block font-body text-sm font-bold break-words hover:text-accent hover:underline"
+                  >
+                    {title}
+                  </a>
+                  <p className="font-body text-sm break-words">{correction.text}</p>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
       {period === 'recent' && !history.isError && matching.length > recent.length ? (
         <button
           type="button"
@@ -199,6 +242,7 @@ export function DeliveryHistory({ token }: { token: string }) {
           </p>
         </>
       )}
+      <TelegramDigest />
     </section>
   );
 }

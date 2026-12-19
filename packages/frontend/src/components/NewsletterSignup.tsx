@@ -1,4 +1,5 @@
 import { useId, useState, type FormEvent } from 'react';
+import { localePrefix, type NewsletterBriefing } from '@gwj/shared-types';
 import { useMutation } from '@tanstack/react-query';
 import { useLang } from '../lib/i18n';
 import { subscribeToNewsletter } from '../lib/api';
@@ -9,17 +10,25 @@ interface NewsletterSignupProps {
   className?: string;
   /** The newsletter page already supplies a headline and introduction. */
   formOnly?: boolean;
+  briefing?: NewsletterBriefing;
   /** A successful request still needs the reader's email confirmation. */
   onRequested?: () => void;
 }
 
-export function NewsletterSignup({ className, formOnly, onRequested }: NewsletterSignupProps) {
+export function NewsletterSignup({
+  className,
+  formOnly,
+  onRequested,
+  briefing = 'morning',
+}: NewsletterSignupProps) {
   const { lang, t } = useLang();
   const headingId = useId();
   const accepting = useNewsletterAccepting();
   if (!accepting) return null;
 
-  const form = <SignupForm key={lang} onRequested={onRequested} />;
+  const form = (
+    <SignupForm key={`${lang}-${briefing}`} onRequested={onRequested} briefing={briefing} />
+  );
   if (formOnly) return <div className={className}>{form}</div>;
 
   return (
@@ -40,6 +49,12 @@ export function NewsletterSignup({ className, formOnly, onRequested }: Newslette
             <p className="mt-1 text-[0.95rem] leading-snug text-ink-soft">
               {t('newsletterPrompt')}
             </p>
+            <a
+              className="mt-2 inline-block font-label text-xs font-semibold underline underline-offset-4 hover:text-accent"
+              href={`${localePrefix(lang)}/newsletters?briefing=evening`}
+            >
+              {t('newsletterSeeEvening')}
+            </a>
           </div>
         </div>
         {form}
@@ -49,13 +64,16 @@ export function NewsletterSignup({ className, formOnly, onRequested }: Newslette
 }
 
 /** Double opt-in. The website field is a honeypot, hidden from readers. */
-function SignupForm({ onRequested }: Pick<NewsletterSignupProps, 'onRequested'>) {
+function SignupForm({
+  onRequested,
+  briefing,
+}: Pick<NewsletterSignupProps, 'onRequested' | 'briefing'>) {
   const { lang, t } = useLang();
   const inputId = useId();
   const [email, setEmail] = useState('');
   const [website, setWebsite] = useState('');
   const signup = useMutation({
-    mutationFn: () => subscribeToNewsletter(email, lang, website),
+    mutationFn: () => subscribeToNewsletter(email, lang, website, briefing),
     onSuccess: () => {
       if (!website) onRequested?.();
     },

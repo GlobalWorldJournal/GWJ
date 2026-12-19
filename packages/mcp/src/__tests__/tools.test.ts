@@ -133,6 +133,24 @@ describe('GWJ MCP tools', () => {
     expect(JSON.parse(content[0]?.text ?? '{}').id).toBe('created-1');
   });
 
+  it('passes the original version through create_article for a translation', async () => {
+    const client = mockClient();
+    client.createArticle.mockResolvedValue(sampleArticle({ id: 'es-1' }));
+    mcpClient = await connect(client);
+    const guard = { translationOf: 'en-1', translationOfUpdatedAt: '2026-12-01T12:00:00.000Z' };
+    await mcpClient.callTool({
+      name: 'create_article',
+      arguments: {
+        title: 'La votación',
+        category: CATEGORIES[0],
+        body: 'Texto',
+        language: 'es',
+        ...guard,
+      },
+    });
+    expect(client.createArticle.mock.calls[0]?.[0]).toMatchObject(guard);
+  });
+
   it('create_article with draft:true creates a draft', async () => {
     const client = mockClient();
     client.createArticle.mockResolvedValue(sampleArticle({ id: 'held-1' }));

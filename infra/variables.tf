@@ -100,3 +100,14 @@ variable "threads_editions" {
     error_message = "Only en, es and fr are supported."
   }
 }
+
+variable "social_publishing_rules" {
+  type        = string
+  default     = ""
+  description = "Optional JSON topic and timing rules for Instagram and Threads. See docs/social-publishing.md. No credentials."
+
+  validation {
+    condition     = var.social_publishing_rules == "" || can(keys(jsondecode(var.social_publishing_rules)))
+    error_message = "Use a JSON object keyed by edition or leave the value empty for the default publishing policy."
+  }
+}

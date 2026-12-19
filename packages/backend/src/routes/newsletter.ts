@@ -2,6 +2,7 @@ import { Router, type RequestHandler } from 'express';
 import rateLimit from 'express-rate-limit';
 import {
   LanguageSchema,
+  NewsletterBriefingSchema,
   DEFAULT_LANGUAGE,
   NewsletterSubscribeInputSchema,
   NewsletterTokenInputSchema,
@@ -54,6 +55,11 @@ export function createNewsletterRouter(
 
   // A public sample, never a subscriber's copy. No token, email, or new media writes.
   router.get('/preview', limiter(LINK_MAX), async (req, res, next) => {
+    const briefing = NewsletterBriefingSchema.default('morning').safeParse(req.query.briefing);
+    if (!briefing.success) {
+      res.status(400).json({ error: 'Invalid briefing' });
+      return;
+    }
     const parsed = LanguageSchema.default(DEFAULT_LANGUAGE).safeParse(req.query.language);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid language' });
@@ -70,7 +76,10 @@ export function createNewsletterRouter(
         true,
       );
       const now = articles[0]?.publishedAt ? new Date(articles[0].publishedAt) : new Date();
-      const preview = renderNewsletterPreview({ language, domain, articles, now }, accepting);
+      const preview = renderNewsletterPreview(
+        { language, domain, articles, now, briefing: briefing.data },
+        accepting,
+      );
       res.set({
         'Cache-Control': STATUS_CACHE_CONTROL,
         'X-Robots-Tag': 'noindex, nofollow',
@@ -83,13 +92,19 @@ export function createNewsletterRouter(
   });
 
   router.post(
-    '/subscribe',
+    // A dedicated path prevents an older server silently enrolling an
+    // evening reader into its only supported schedule during rollout.
+    ['/subscribe', '/subscribe/evening'],
     limiter(SUBSCRIBE_MAX),
     validate(NewsletterSubscribeInputSchema),
     async (req, res, next) => {
       try {
         if (!accepting) throw new ServiceUnavailableError('The newsletter is not available yet.');
         const input: NewsletterSubscribeInput = req.body;
+        if (/\/evening\/?$/iu.test(req.path) && input.briefing !== 'evening') {
+          res.status(400).json({ error: 'Missing evening opt-in' });
+          return;
+        }
         await service.subscribe(input);
         const body: NewsletterSubscribeResponse = { status: 'pending_confirmation' };
         res.status(202).json(body);

@@ -1,3 +1,4 @@
+import type { Language } from '@gwj/shared-types';
 import { useRef, useState } from 'react';
 import { ArticleBody } from '../../components/ArticleBody';
 
@@ -32,6 +33,8 @@ const EDITS: readonly Edit[] = [
 ];
 
 interface BodyEditorProps {
+  dataStory?: boolean;
+  language?: Language;
   value: string;
   onChange: (value: string) => void;
   /** Upload an image to the CDN and resolve its URL. */
@@ -43,7 +46,13 @@ interface BodyEditorProps {
  * lists, links, and images uploaded to our CDN and placed at the cursor), and
  * a preview rendered exactly as readers will see it.
  */
-export function BodyEditor({ value, onChange, onUploadImage }: BodyEditorProps) {
+export function BodyEditor({
+  dataStory,
+  language,
+  value,
+  onChange,
+  onUploadImage,
+}: BodyEditorProps) {
   const [preview, setPreview] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -102,7 +111,7 @@ export function BodyEditor({ value, onChange, onUploadImage }: BodyEditorProps) 
       </p>
       {preview ? (
         <div className="border border-rule px-4 py-2">
-          <ArticleBody markdown={value} />
+          <ArticleBody markdown={value} dataStory={dataStory} language={language} />
         </div>
       ) : (
         <>

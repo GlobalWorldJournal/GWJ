@@ -625,3 +625,87 @@ describe('articleService — views and Most Popular', () => {
     ).toEqual(['Fresh']);
   });
 });
+
+describe('Atomic correction handling', () => {
+  it('registers closing notices when published, preserving normal prose and quoted copy', async () => {
+    const body = 'The vote.\n\n> **Correction.** Quoted material.';
+    const draft = await articleService.create(
+      baseInput({ body: `${body}\n\n**Correction.** The vote was yesterday.` }),
+    );
+    expect(draft.corrections).toEqual([]);
+    const story = await articleService.publish(draft.id);
+    expect(story.body).toBe(body);
+    expect(story.corrections).toEqual([
+      { at: expect.any(String), text: 'The vote was yesterday.' },
+    ]);
+    const notice = await articleService.addCorrection(story.id, 'The vote was yesterday.');
+    expect(notice.updatedAt).toBe(story.updatedAt);
+    const french = await articleService.create(
+      baseInput({
+        status: 'published',
+        language: 'fr',
+        body: 'Le vote.\n\n**Rectificatif.** Le vote a eu lieu hier.',
+      }),
+    );
+    expect(french.body).toBe('Le vote.');
+    expect(french.corrections).toHaveLength(1);
+  });
+
+  it('persists exactly one revision, rejects stale changes and never publishes a draft through correction', async () => {
+    const story = await articleService.create(
+      baseInput({ status: 'published', language: 'es', body: 'El texto.' }),
+    );
+    const patch = {
+      body: 'El voto.\n\n**Corrección.** La votación fue ayer.',
+      expectedUpdatedAt: story.updatedAt,
+      correction: { text: 'La votación fue ayer.' },
+    };
+    const after = await articleService.update(story.id, patch);
+    expect(after.body).toBe('El voto.');
+    expect(after.corrections).toHaveLength(1);
+    await expect(
+      articleService.update(story.id, { ...patch, expectedUpdatedAt: new Date(0).toISOString() }),
+    ).rejects.toThrow('article changed');
+    expect(await articleService.listRevisions(story.id)).toHaveLength(1);
+    const draft = await articleService.create(baseInput());
+    await expect(articleService.update(draft.id, { correction: patch.correction })).rejects.toThrow(
+      'published story',
+    );
+  });
+});
+
+it('holds incomplete editorial formats on every route to publication', async () => {
+  const input = baseInput({ kicker: 'GWJ Live', body: '## Session opens\n\nReport.' });
+  await expect(articleService.create({ ...input, status: 'published' })).rejects.toThrow(
+    'dated updates',
+  );
+  const draft = await articleService.create(input);
+  await expect(articleService.publish(draft.id)).rejects.toThrow('dated updates');
+  const live = await articleService.update(draft.id, {
+    status: 'published',
+    body: '## 2026-01-01 10:00 UTC — Session opens\n\nReport.',
+  });
+  expect(live.status).toBe('published');
+  await expect(articleService.update(live.id, { body: input.body })).rejects.toThrow(
+    'dated updates',
+  );
+});
+
+it('returns timestamps and public field names without any draft, previous text or actor', async () => {
+  const { storyChanges } = await import('../../db/repositories/revisionRepository');
+  const draft = await articleService.create(baseInput({ title: 'Embargo' }));
+  expect(await storyChanges(draft.slug)).toBeNull();
+  await articleService.update(draft.id, { body: 'Confidential draft' });
+  const story = await articleService.update(draft.id, {
+    title: 'First story',
+    body: 'Original copy.',
+    status: 'published',
+  });
+  await articleService.update(story.id, { title: 'Updated', body: 'The vote passed.' }, 'staff');
+  await articleService.update(story.id, { featured: 1, tags: ['Senate'] });
+  expect(await storyChanges(story.slug)).toEqual({
+    data: [{ at: expect.any(String), fields: ['headline', 'body'] }],
+  });
+  await articleService.unpublish(story.id);
+  expect(await storyChanges(story.slug)).toBeNull();
+});

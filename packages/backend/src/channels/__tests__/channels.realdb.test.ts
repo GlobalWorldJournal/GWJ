@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'bun:test';
 import type { Article, ArticleInput, Language } from '@gwj/shared-types';
-import { CATEGORIES } from '@gwj/shared-types';
+import { CATEGORIES, SOCIAL_DELIVERY_LIMIT } from '@gwj/shared-types';
 import { loadEnv, resetEnvCache, type Env } from '../../env';
 import type { ActivityPubModule } from '../../activitypub';
 import { mastodonChannel } from '../mastodonChannel';
@@ -90,6 +90,7 @@ function makeEnv(overrides: Record<string, string> = {}): Env {
   process.env.CDN_BASE_URL = 'https://cdn.example.test';
   process.env.CORS_ORIGINS = '';
   process.env.FEDIVERSE_DOMAIN = DOMAIN;
+  delete process.env.SOCIAL_PUBLISHING_RULES;
   delete process.env.TELEGRAM_BOT_TOKEN;
   delete process.env.TELEGRAM_CHANNEL;
   delete process.env.TELEGRAM_CHANNEL_ES;
@@ -522,6 +523,33 @@ describe('mastodon channel', () => {
 });
 
 describe('telegram channel', () => {
+  it('edits the original message with the latest complete correction or a short notice', async () => {
+    const channels = telegramChannels(makeEnv({ TELEGRAM_BOT_TOKEN: 'BOT123' }));
+    unregister = registerChannels(channels);
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(fetchAnswering(sentReply));
+    const story = await publishArticle({
+      language: 'es',
+      title: 'Sube la bolsa',
+      deck: 'El índice avanza.',
+    });
+    await drain(channels);
+    await articleService.addCorrection(story.id, 'El índice subió un 3% & no un 2%.');
+    await drain(channels);
+    await articleService.addCorrection(story.id, 'Texto extenso. '.repeat(66));
+    await drain(channels);
+    const calls = sentCalls(spy);
+    expect(calls.map((c) => c.method)).toEqual([
+      'sendMessage',
+      'editMessageText',
+      'editMessageText',
+    ]);
+    expect(calls[1]?.body.text).toContain('Corrección — El índice subió un 3% &amp; no un 2%.');
+    expect(calls[1]?.body.text).not.toContain('El índice avanza.');
+    expect(calls[2]?.body.text).toContain('Corrección');
+    expect(calls[2]?.body.text).not.toContain('Texto extenso');
+    expect(calls[2]?.body.text).toContain('Leer la noticia completa');
+  });
+
   it('is disabled with no token: publish is a no-op and never fetches', async () => {
     const env = makeEnv({ TELEGRAM_BOT_TOKEN: '' });
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
@@ -1033,6 +1061,88 @@ describe('Threads delivery through the outbox', () => {
       clock.mockRestore();
     }
   }
+
+  it('sends one opted-in text container without a card and flags later corrections without reposting', async () => {
+    const { channels, render, storeImage } = fixture({
+      ...enabled,
+      SOCIAL_PUBLISHING_RULES: JSON.stringify({
+        en: { threads: { tags: ['Markets'], allowText: true } },
+      }),
+    });
+    unregister = registerChannels(channels);
+    const fetchSpy = graphMock()
+      .mockResolvedValueOnce(Response.json({ id: '63' }))
+      .mockResolvedValueOnce(Response.json({ status: 'FINISHED' }))
+      .mockResolvedValueOnce(Response.json({ id: '92' }));
+    const story = await publishArticle({ tags: ['Markets'] });
+    await drain(channels);
+    await resumeThreads(channels, story.id);
+    const params = new URLSearchParams(String(fetchSpy.mock.calls[0]?.[1]?.body));
+    expect(params.get('media_type')).toBe('TEXT');
+    expect(params.get('topic_tag')).toBe('Markets');
+    expect(params.get('text')).toContain(`/article/${story.slug}?utm_source=threads`);
+    expect(params.has('image_url')).toBe(false);
+    expect(params.has('alt_text')).toBe(false);
+    expect(storeImage).not.toHaveBeenCalled();
+    expect(render).not.toHaveBeenCalled();
+    expect((await recentSocialDeliveries(true)).corrections).toEqual([]);
+    await recordChannelPost(story.id, 'instagram:en', { mediaId: '99', _pendingDeliveryId: 12 });
+    await recordChannelPost(story.id, 'instagram:es', { mediaId: '98' });
+    const corrected = await articleService.addCorrection(story.id, 'The gain was 2%.');
+    await drain(channels);
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect((await recentSocialDeliveries()).corrections).toBeUndefined();
+    // A corrected post is discoverable even if later news filled the delivery window.
+    await enqueueJobs(
+      getDb(),
+      Array.from({ length: SOCIAL_DELIVERY_LIMIT * 4 + 1 }, (_, id) => ({
+        articleId: String(id),
+        channel: 'threads:en',
+        action: 'publish' as const,
+      })),
+    );
+    const report = await recentSocialDeliveries(true);
+    expect(report.data.some((row) => row.path === `/article/${story.slug}`)).toBe(false);
+    const correction = corrected.corrections?.[0];
+    if (!correction) throw new Error('missing correction');
+    expect(report.corrections).toEqual([
+      {
+        channel: 'threads',
+        language: 'en',
+        title: story.title,
+        path: `/article/${story.slug}`,
+        correction,
+      },
+    ]);
+    await articleService.unpublish(story.id);
+    expect((await recentSocialDeliveries(true)).corrections).toEqual([]);
+  });
+
+  it('waits for the configured edition window before contacting Meta and rechecks selection', async () => {
+    const now = new Date(Date.now() + 1_000);
+    const opens = new Date(now);
+    opens.setUTCHours(now.getUTCHours() + 1, 0, 0, 0);
+    const { channels } = fixture(
+      {
+        ...enabled,
+        SOCIAL_PUBLISHING_RULES: JSON.stringify({
+          en: {
+            threads: { tags: ['Markets'], hoursUtc: [opens.getUTCHours(), now.getUTCHours()] },
+          },
+        }),
+      },
+      true,
+    );
+    unregister = registerChannels(channels);
+    const fetchSpy = graphMock();
+    const story = await publishArticle({ tags: ['Markets'], heroImage });
+    await drain(channels, now);
+    expect((await jobsFor(story.id))[0]).toMatchObject({ status: 'pending', nextAttemptAt: opens });
+    await articleService.update(story.id, { tags: [] });
+    await drain(channels, opens);
+    expect((await jobsFor(story.id))[0]?.status).toBe('done');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
 
   it('waits from the creation response and verifies the profile again on resume', async () => {
     const { channels } = fixture(enabled, true);

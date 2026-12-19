@@ -30,8 +30,9 @@ export function editionUrl(siteUrl: string, lang: Language, relPath: string): st
   return `${siteUrl}${prefix}${relPath}`;
 }
 
-/** Profile links and one-time newsletter actions stay out of search results. */
+/** Personal pages, profile links and one-time actions stay out of search results. */
 export const UNINDEXED_STATIC_PATHS: ReadonlySet<string> = new Set([
+  '/library',
   '/instagram',
   '/newsletter/confirm',
   '/newsletter/unsubscribe',

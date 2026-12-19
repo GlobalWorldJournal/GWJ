@@ -80,6 +80,95 @@ afterEach(() => {
 });
 
 describe('Dashboard social accounts', () => {
+  it('requests a private Telegram digest only on selection and only from fresh news in that edition', async () => {
+    const at = Date.now();
+    const story = (id: string, minutes: number, fields: Partial<Article> = {}) => ({
+      ...article,
+      id,
+      title: id,
+      slug: id,
+      status: 'published',
+      publishedAt: new Date(at - minutes * 60_000).toISOString(),
+      ...fields,
+    });
+    const data = [
+      story('outside', 1441),
+      story('ahead', -30),
+      story('not-live', 5, { status: 'draft' }),
+      story('other', 8, { language: 'en' }),
+      story('newest', 1),
+      story('second', 2),
+      story('third', 3),
+      story('fourth', 4),
+      story('fifth', 5),
+      story('tech', 10, { category: 'Tech' }),
+      story('arts', 12, { category: 'Arts' }),
+    ];
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ data: [] }))
+      .mockResolvedValueOnce(
+        Response.json({
+          data,
+          pagination: { total: data.length, page: 1, limit: 30, totalPages: 1 },
+        }),
+      );
+    vi.stubGlobal('fetch', fetch);
+    renderAt('/admin');
+    await screen.findByText('A Story');
+    fireEvent.click(screen.getByRole('button', { name: 'Social deliveries' }));
+    await screen.findByText('No recent deliveries match this selection.');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Resumen en español' }));
+    const download = await screen.findByRole('link', { name: 'Download Telegram digest' });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1]?.[1].method).toBe('GET');
+    const draft = decodeURIComponent(download.getAttribute('href') ?? '');
+    expect(draft).toContain('Últimas 24 horas');
+    expect(draft).toContain('1. newest');
+    expect(draft).toContain('2. tech');
+    expect(draft).toContain('3. arts');
+    expect(draft).toContain('/es/article/arts?utm_source=telegram&utm_medium=digest');
+    expect(draft).not.toMatch(/outside|ahead|not-live|other|fourth|fifth/);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(at + 16 * 60_000);
+    try {
+      fireEvent.click(download);
+      expect(screen.getByText(/Draft expired/)).toBeInTheDocument();
+      expect(download).not.toBeInTheDocument();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('surfaces older posts affected by corrections and keeps the channel and edition filters', async () => {
+    const correction = { at: '2026-12-18T15:04:00.000Z', text: 'El dato correcto es el 2%.' };
+    const row = {
+      channel: 'threads',
+      language: 'es',
+      title: 'Sube la bolsa',
+      path: '/es/article/sube-la-bolsa',
+      correction,
+    };
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ data: [], corrections: [row] }));
+    vi.stubGlobal('fetch', fetch);
+    renderAt('/admin');
+    await screen.findByText('A Story');
+    fireEvent.click(screen.getByRole('button', { name: 'Social deliveries' }));
+    const panel = within(await screen.findByRole('region', { name: 'Corrections to review' }));
+    expect(panel.getByText(correction.text)).toBeInTheDocument();
+    expect(panel.getByRole('link', { name: row.title })).toHaveAttribute('href', row.path);
+    expect(panel.getByRole('link', { name: 'Threads · @gwj_es' })).toHaveAttribute(
+      'href',
+      'https://www.threads.com/@gwj_es',
+    );
+    fireEvent.change(screen.getByLabelText('Delivery format'), { target: { value: 'instagram' } });
+    expect(screen.queryByText(correction.text)).toBeNull();
+    fireEvent.change(screen.getByLabelText('Delivery format'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Delivery edition'), { target: { value: 'en' } });
+    expect(screen.queryByText(correction.text)).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('loads delivery history on demand, filters the snapshot and distinguishes expired stories', async () => {
     const story = {
       channel: 'instagram-story',
@@ -134,7 +223,7 @@ describe('Dashboard social accounts', () => {
     fireEvent.click(list.getByRole('button', { name: 'Show 5 older deliveries' }));
     await list.findByText('Needs review');
     expect(fetch).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/\/api\/admin\/social\/deliveries$/),
+      expect.stringMatching(/\/api\/admin\/social\/deliveries\?corrections=1$/),
       expect.objectContaining({ method: 'GET', headers: { Authorization: 'Bearer jwt' } }),
     );
     expect(list.getByRole('status')).toHaveTextContent(

@@ -1,10 +1,6 @@
-import {
-  isFeaturedWithPhoto,
-  LanguageSchema,
-  type Article,
-  type Language,
-} from '@gwj/shared-types';
+import { LanguageSchema, type Article, type Language } from '@gwj/shared-types';
 import { z } from 'zod';
+import { socialSelection } from './socialSelection';
 import { instagramFeed } from '../db/repositories/instagramFeedRepository';
 import type { Env } from '../env';
 import {
@@ -190,11 +186,12 @@ function buildInstagramChannel(
   destination: Destination,
 ): PublishChannel {
   const isStory = destination === 'story';
+  const policy = socialSelection(env, language, isStory ? 'instagram-story' : 'instagram');
   return {
     name: isStory ? `instagram-story:${language}` : `instagram:${language}`,
     platform: 'instagram',
     usesCheckpoints: true,
-    shouldPublish: isFeaturedWithPhoto,
+    ...policy,
     servesLanguage: (lang) => lang === language,
     isEnabled: () => Boolean(account),
     checkConnection:
@@ -229,7 +226,7 @@ function buildInstagramChannel(
           'publication unconfirmed, reconciliation required',
         );
       }
-      if (!isFeaturedWithPhoto(article)) return;
+      if (!policy.shouldPublish(article)) return;
       if (!checkpoint) throw new InstagramError('media', 'publishing requires a durable outbox');
       if (isStory) {
         // Do not turn archive republications or a stale backlog into today's Stories.

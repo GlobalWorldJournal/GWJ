@@ -9,9 +9,10 @@ import {
   telegramChannelFor,
   type Article,
   type Language,
+  type NewsletterBriefing,
 } from '@gwj/shared-types';
 import { escapeHtml } from '../activitypub/documents';
-import { NEWSLETTER_COPY } from './newsletterCopy';
+import { NEWSLETTER_COPY, briefingCopy } from './newsletterCopy';
 import type { EmailMessage } from './emailSender';
 
 const INK = '#0C0D0F';
@@ -91,8 +92,9 @@ export function renderConfirmationEmail(
   language: Language,
   confirmUrl: string,
   to: string,
+  briefing?: NewsletterBriefing,
 ): EmailMessage {
-  const copy = NEWSLETTER_COPY[language];
+  const copy = briefingCopy(language, briefing);
   const content = `<div style="text-align:center;padding:32px 0;">
 ${issueName(copy.digestName)}
 <p style="font:18px/1.5 ${SERIF};margin:16px 0 24px;">${escapeHtml(copy.confirmIntro)}</p>
@@ -115,6 +117,7 @@ ${button(confirmUrl, copy.confirmButton)}
 
 interface Issue {
   language: Language;
+  briefing?: NewsletterBriefing;
   articles: readonly Article[];
   domain: string;
   now?: Date;
@@ -199,7 +202,7 @@ function story(article: Article, language: Language, url: string, index: number)
 
 function issueContent(input: Issue, preview: boolean) {
   const { articles, language, domain, now = new Date() } = input;
-  const copy = NEWSLETTER_COPY[language];
+  const copy = briefingCopy(language, input.briefing);
   const date = new Intl.DateTimeFormat(LANGUAGE_LOCALES[language].replace('_', '-'), {
     timeZone: NEWSLETTER_TIME_ZONES[language],
     dateStyle: 'full',
@@ -232,9 +235,9 @@ ${issueName(copy.digestName)}
 /** The sample shares the issue layout. It has no access to the subscriber or signed links. */
 export function renderNewsletterPreview(input: Issue, accepting: boolean): string {
   const { language, domain } = input;
-  const copy = NEWSLETTER_COPY[language];
+  const copy = briefingCopy(language, input.briefing);
   const { content } = issueContent(input, true);
-  const manage = `https://${domain}${localePrefix(language)}/newsletters`;
+  const manage = `https://${domain}${localePrefix(language)}/newsletters${input.briefing === 'evening' ? '?briefing=evening' : ''}`;
   const footer = accepting ? button(manage, copy.subscribe) : NAME;
   return shell({
     language,
@@ -255,7 +258,7 @@ export function renderDigestEmail(input: DigestInput): EmailMessage {
 /** Render the common issue once, then add each reader's own signed unsubscribe URLs. */
 export function prepareDigest(input: Issue): (recipient: Recipient) => EmailMessage {
   const { language, articles, domain } = input;
-  const copy = NEWSLETTER_COPY[language];
+  const copy = briefingCopy(language, input.briefing);
   const lead = articles[0];
   const subject = lead ? `${copy.digestName}: ${lead.title}` : copy.digestName;
   const preheader =

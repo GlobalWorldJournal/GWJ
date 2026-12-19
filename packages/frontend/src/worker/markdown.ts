@@ -6,6 +6,8 @@
  * and links. Everything is escaped first; raw HTML is never passed through.
  */
 
+import { plainTable } from '../lib/dataTables';
+
 export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -25,14 +27,28 @@ function inline(escaped: string): string {
 
 type ListKind = 'ul' | 'ol';
 
-export function markdownToHtml(markdown: string): string {
+export function markdownToHtml(markdown: string, dataStory = false): string {
   const out: string[] = [];
   let paragraph: string[] = [];
   let list: { kind: ListKind; items: string[] } | null = null;
 
   const flushParagraph = (): void => {
     if (paragraph.length > 0) {
-      out.push(`<p>${inline(escapeHtml(paragraph.join(' ')))}</p>`);
+      const table = dataStory ? plainTable(paragraph) : null;
+      if (table) {
+        const headers = table.headings
+          .map((text) => `<th scope="col" class="p-2">${escapeHtml(text)}</th>`)
+          .join('');
+        const rows = table.rows
+          .map(
+            (cells) =>
+              `<tr>${cells.map((text) => `<td class="p-2">${escapeHtml(text)}</td>`).join('')}</tr>`,
+          )
+          .join('');
+        out.push(
+          `<section class="my-5 overflow-x-auto" tabindex="0" aria-label="${escapeHtml(table.headings.join(' · '))}"><table class="w-full text-left text-base"><thead><tr>${headers}</tr></thead><tbody>${rows}</tbody></table></section>`,
+        );
+      } else out.push(`<p>${inline(escapeHtml(paragraph.join(' ')))}</p>`);
       paragraph = [];
     }
   };

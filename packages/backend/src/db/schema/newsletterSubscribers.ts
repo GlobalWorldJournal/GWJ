@@ -1,6 +1,10 @@
 import { sql } from 'drizzle-orm';
 import { check, date, index, pgTable, text, timestamp, unique } from 'drizzle-orm/pg-core';
-import { SUPPORTED_LANGUAGES } from '@gwj/shared-types';
+import {
+  SUPPORTED_LANGUAGES,
+  NEWSLETTER_BRIEFINGS,
+  type NewsletterBriefing,
+} from '@gwj/shared-types';
 import { RECORD_ID_SQL_PATTERN } from '../ids';
 import { sqlInList } from '../sqlLiterals';
 
@@ -21,6 +25,7 @@ export const newsletterSubscribers = pgTable(
     /** Stored lowercase; the unique constraint makes a duplicate sign-up race-safe. */
     email: text().notNull(),
     language: text().notNull(),
+    briefing: text().$type<NewsletterBriefing>().notNull().default('morning'),
     status: text().$type<NewsletterStatus>().notNull().default('pending'),
     /** When the reader last asked to subscribe (the consent we hold). */
     consentAt: timestamp({ withTimezone: true, mode: 'date' }).notNull(),
@@ -31,7 +36,11 @@ export const newsletterSubscribers = pgTable(
     createdAt: timestamp({ withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
   (t) => [
-    unique('newsletter_subscribers_email_unique').on(t.email),
+    unique('newsletter_subscribers_edition_unique').on(t.email, t.language, t.briefing),
+    check(
+      'newsletter_subscribers_briefing_check',
+      sql`${t.briefing} IN ${sqlInList(NEWSLETTER_BRIEFINGS)}`,
+    ),
     check(
       'newsletter_subscribers_id_format',
       sql`${t.id} ~ ${sql.raw(`'${RECORD_ID_SQL_PATTERN}'`)}`,

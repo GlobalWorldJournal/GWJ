@@ -1,6 +1,7 @@
 /** One approved feature that went live before Stories were enabled. The
  * ordinary worker owns all rendering, checkpoints and publishing. */
-import { isFeaturedWithPhoto, metaProfilesFor } from '@gwj/shared-types';
+import { metaProfilesFor } from '@gwj/shared-types';
+import { socialSelection } from './socialSelection';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '../db/client';
@@ -74,7 +75,7 @@ export async function storyLaunch(env: Env, input: z.infer<typeof StoryInput>, n
     article.language !== language ||
     article.status !== 'published' ||
     article.updatedAt !== revision ||
-    !isFeaturedWithPhoto(article) ||
+    !socialSelection(env, language, 'instagram-story').shouldPublish(article) ||
     !Number.isFinite(age) ||
     age < MIN_AGE_MS ||
     age >= STORY_LIFETIME_MS

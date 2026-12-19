@@ -31,6 +31,7 @@ export function backoffMs(attempts: number): number {
 async function runJob(
   job: ChannelJobRow,
   channel: PublishChannel,
+  now: Date,
 ): Promise<DeliveryWait | undefined> {
   if (job.action === 'retract') {
     // A very late worker must neither retract nor forget a subsequent republication.
@@ -65,13 +66,17 @@ async function runJob(
       }
       // Never upload a new photo under the wrong profile. Already-submitted
       // deliveries still need reconciliation, even after an account change.
-      if (
-        channel.checkConnection &&
-        post?.ref.submitted !== true &&
-        (!channel.shouldPublish || channel.shouldPublish(article))
-      ) {
-        const status = await channel.checkConnection();
-        if (status !== 'verified') throw new Error(`Social account check failed: ${status}`);
+      if (post?.ref.submitted !== true) {
+        if (channel.shouldPublish && !channel.shouldPublish(article)) {
+          if (post) await cancelUnsubmittedDelivery(job, post);
+          return;
+        }
+        const until = channel.deferUntil?.(article, now);
+        if (until) return new DeliveryWait(until);
+        if (channel.checkConnection) {
+          const status = await channel.checkConnection();
+          if (status !== 'verified') throw new Error(`Social account check failed: ${status}`);
+        }
       }
       const ref = await channel.publish(article, {
         deliveryId: job.id,
@@ -119,7 +124,7 @@ export async function processDueJobs(
     }
     const attempt = channel.usesCheckpoints ? job : job.id;
     try {
-      const wait = await runJob(job, channel);
+      const wait = await runJob(job, channel, now);
       if (wait) {
         await deferJob(job, wait.until);
         continue;

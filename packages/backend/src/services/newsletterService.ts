@@ -1,12 +1,13 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
-import type { Language, NewsletterSubscribeInput } from '@gwj/shared-types';
+import { and, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import type { Language, NewsletterBriefing, NewsletterSubscribeInput } from '@gwj/shared-types';
 import { getDb } from '../db/client';
 import { newRecordId } from '../db/ids';
 import {
   newsletterSubscribers,
   type NewsletterSubscriberRow,
 } from '../db/schema/newsletterSubscribers';
-import { BadRequestError } from '../errors';
+import { constraintNameOf } from '../db/pgErrors';
+import { BadRequestError, ServiceUnavailableError } from '../errors';
 import type { EmailSender } from './emailSender';
 import { newsletterPageUrl, renderConfirmationEmail } from './newsletterEmail';
 import { signNewsletterToken, verifyNewsletterToken } from './newsletterToken';
@@ -38,6 +39,7 @@ export interface NewsletterService {
     language: Language,
     issueDate: string,
     limit: number,
+    briefing?: NewsletterBriefing,
   ): Promise<NewsletterSubscriberRow[]>;
   unsubscribeToken(id: string): string;
   config: NewsletterServiceConfig;
@@ -50,57 +52,71 @@ function languageOf(row: NewsletterSubscriberRow): Language {
 export function createNewsletterService(config: NewsletterServiceConfig): NewsletterService {
   const { sender, secret, domain } = config;
 
-  async function mailConfirmation(row: NewsletterSubscriberRow, now: Date): Promise<void> {
+  async function mailConfirmation(row: NewsletterSubscriberRow): Promise<void> {
     if (!sender.enabled) return;
     const language = languageOf(row);
     const token = signNewsletterToken(secret, 'confirm', row.id);
     const url = `${newsletterPageUrl(domain, language, 'confirm')}?token=${encodeURIComponent(token)}`;
-    await sender.send(renderConfirmationEmail(language, url, row.email));
-    await getDb()
-      .update(newsletterSubscribers)
-      .set({ confirmationSentAt: now })
-      .where(eq(newsletterSubscribers.id, row.id));
+    try {
+      await sender.send(renderConfirmationEmail(language, url, row.email, row.briefing));
+    } catch (error) {
+      // An unsuccessful attempt should not lock the address out for ten minutes.
+      await getDb()
+        .update(newsletterSubscribers)
+        .set({ confirmationSentAt: null })
+        .where(eq(newsletterSubscribers.id, row.id));
+      throw error;
+    }
   }
 
   return {
     config,
 
     async subscribe(input, now = new Date()) {
-      const db = getDb();
-      const email = input.email.toLowerCase();
-      const [created] = await db
-        .insert(newsletterSubscribers)
+      const table = newsletterSubscribers;
+      const cutoff = new Date(now.getTime() - CONFIRMATION_COOLDOWN_MS);
+      // Each edition and briefing has its own signed links and delivery receipt.
+      // Do not overwrite another opt-in or let an old confirmation reactivate it.
+      const pending = {
+        id: newRecordId(now),
+        status: 'pending' as const,
+        consentAt: now,
+        confirmationSentAt: sender.enabled ? now : null,
+        confirmedAt: null,
+        unsubscribedAt: null,
+      };
+      const [row] = await getDb()
+        .insert(table)
         .values({
-          id: newRecordId(now),
-          email,
+          ...pending,
+          email: input.email.toLowerCase(),
           language: input.language,
-          status: 'pending',
-          consentAt: now,
+          briefing: input.briefing ?? 'morning',
           createdAt: now,
         })
-        .onConflictDoNothing({ target: newsletterSubscribers.email })
-        .returning();
-      if (created) {
-        await mailConfirmation(created, now);
-        return;
-      }
-      const [existing] = await db
-        .select()
-        .from(newsletterSubscribers)
-        .where(eq(newsletterSubscribers.email, email));
-      // Already confirmed: nothing to do, and nothing to reveal.
-      if (!existing || existing.status === 'confirmed') return;
-      const [restarted] = await db
-        .update(newsletterSubscribers)
-        .set({ status: 'pending', language: input.language, consentAt: now })
-        .where(eq(newsletterSubscribers.id, existing.id))
-        .returning();
-      const last = existing.confirmationSentAt;
-      const recentlyMailed =
-        existing.status === 'pending' &&
-        last !== null &&
-        now.getTime() - last.getTime() < CONFIRMATION_COOLDOWN_MS;
-      if (restarted && !recentlyMailed) await mailConfirmation(restarted, now);
+        .onConflictDoUpdate({
+          target: [table.email, table.language, table.briefing],
+          set: pending,
+          setWhere: or(
+            eq(table.status, 'unsubscribed'),
+            and(
+              eq(table.status, 'pending'),
+              or(isNull(table.confirmationSentAt), lte(table.confirmationSentAt, cutoff)),
+            ),
+          ),
+        })
+        .returning()
+        .catch((error: unknown) => {
+          // While older tasks are draining they can only deliver morning issues.
+          const constraint = constraintNameOf(error);
+          if (
+            constraint === 'newsletter_subscribers_rollout' ||
+            constraint === 'newsletter_subscribers_email_unique'
+          )
+            throw new ServiceUnavailableError('Please try again after the newsletter update.');
+          throw error;
+        });
+      if (row) await mailConfirmation(row);
     },
 
     async confirm(token, now = new Date()) {
@@ -136,7 +152,7 @@ export function createNewsletterService(config: NewsletterServiceConfig): Newsle
       return { language: languageOf(row) };
     },
 
-    async claimRecipients(language, issueDate, limit) {
+    async claimRecipients(language, issueDate, limit, briefing = 'morning') {
       const db = getDb();
       const due = db
         .select({ id: newsletterSubscribers.id })
@@ -145,6 +161,7 @@ export function createNewsletterService(config: NewsletterServiceConfig): Newsle
           and(
             eq(newsletterSubscribers.status, 'confirmed'),
             eq(newsletterSubscribers.language, language),
+            eq(newsletterSubscribers.briefing, briefing),
             sql`(${newsletterSubscribers.lastIssueOn} is null or ${newsletterSubscribers.lastIssueOn} < ${issueDate})`,
           ),
         )

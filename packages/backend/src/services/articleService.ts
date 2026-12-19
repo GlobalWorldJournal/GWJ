@@ -1,3 +1,4 @@
+import { appendNote, closingNotice } from './correctionNotes';
 import { isDeepStrictEqual } from 'node:util';
 import {
   type Article,
@@ -12,6 +13,8 @@ import {
   type Language,
   type EditionText,
   type Seo,
+  type SocialSelection,
+  productIssue,
   slugify,
   authorForStory,
   wrongLanguageFields,
@@ -65,7 +68,7 @@ const FALLBACK_SLUG = 'article';
 export type DeliveryPlanner = (
   language: Language,
   action: ChannelJobAction,
-  story: Pick<ArticleRow, 'featured' | 'heroImage'>,
+  story: Pick<ArticleRow, keyof SocialSelection>,
 ) => string[];
 
 let deliveryPlanner: DeliveryPlanner | null = null;
@@ -148,7 +151,7 @@ function distributionPlan(
  */
 async function enqueueDistribution(
   tx: Executor,
-  article: Pick<ArticleRow, 'id' | 'featured' | 'heroImage'>,
+  article: Pick<ArticleRow, 'id' | keyof SocialSelection>,
   steps: readonly DistributionStep[],
 ): Promise<void> {
   const planner = deliveryPlanner;
@@ -247,10 +250,19 @@ async function translationGroupFor(
   translationOf: string,
   language: Language,
   articleId: string,
+  expectedUpdatedAt?: string,
 ): Promise<string> {
-  const target = isRecordId(translationOf) ? await findArticleById(translationOf, executor) : null;
+  // Hold the original until the insert commits so an intervening correction,
+  // takedown or group change cannot invalidate an already checked version.
+  const target = !isRecordId(translationOf)
+    ? null
+    : expectedUpdatedAt
+      ? await findArticleByIdForUpdate(executor, translationOf)
+      : await findArticleById(translationOf, executor);
   if (!target)
     throw new BadRequestError('translationOf: no article with that id', { translationOf });
+  if (expectedUpdatedAt && target.updatedAt.getTime() !== Date.parse(expectedUpdatedAt))
+    throw new ConflictError('The original changed during translation. Review the latest version.');
   await assertEditionFree(executor, target.translationGroupId, language, articleId);
   return target.translationGroupId;
 }
@@ -343,7 +355,33 @@ async function mutateArticle(
     const current = await findArticleByIdForUpdate(tx, id);
     if (!current) throw new NotFoundError('Article not found');
     const proposed = await apply(current, tx);
+    // Normalize a house-style closing correction on a public body edit,
+    // restoration or first publication. Do not rewrite unrelated old copy.
+    if (
+      (proposed.status ?? current.status) === 'published' &&
+      (proposed.body !== undefined || current.status !== 'published')
+    ) {
+      const note = closingNotice(proposed.body ?? current.body);
+      if (note) {
+        proposed.body = note.body;
+        proposed.corrections = appendNote(proposed.corrections ?? current.corrections, note.text);
+      }
+    }
     const language = proposed.language ?? current.language;
+    if (
+      (proposed.status ?? current.status) === 'published' &&
+      (current.status !== 'published' ||
+        proposed.kicker !== undefined ||
+        proposed.body !== undefined ||
+        proposed.language !== undefined)
+    ) {
+      const issue = productIssue(
+        proposed.kicker ?? current.kicker,
+        proposed.body ?? current.body,
+        language,
+      );
+      if (issue) throw new BadRequestError(issue);
+    }
     const category = proposed.category ?? current.category;
     const firstPublication = proposed.status === 'published' && current.firstPublishedAt === null;
     const moved = language !== current.language || category !== current.category;
@@ -513,16 +551,29 @@ export const articleService: ArticleService = {
   },
 
   async create(input) {
+    if (input.translationOfUpdatedAt && !input.translationOf)
+      throw new BadRequestError('translationOfUpdatedAt requires translationOf');
     assertSchedulable(input.scheduledAt, input.status);
     assertEditionLanguage(input.language, editionText(input));
     const now = new Date();
+    const note = input.status === 'published' ? closingNotice(input.body) : null;
+    if (input.status === 'published') {
+      const issue = productIssue(input.kicker, note?.body ?? input.body, input.language);
+      if (issue) throw new BadRequestError(issue);
+    }
     const id = newRecordId(now);
     const row = await getDb().transaction(async (db) => {
       const inserted = await insertArticle(db, {
         id,
         // Its own story unless declared an edition of an existing one.
         translationGroupId: input.translationOf
-          ? await translationGroupFor(db, input.translationOf, input.language, id)
+          ? await translationGroupFor(
+              db,
+              input.translationOf,
+              input.language,
+              id,
+              input.translationOfUpdatedAt,
+            )
           : id,
         slug: input.slug
           ? await claimSlug(db, input.slug)
@@ -533,7 +584,8 @@ export const articleService: ArticleService = {
         category: input.category,
         language: input.language,
         author: authorForStory(input.author, input.category, input.language, input.title),
-        body: input.body,
+        body: note?.body ?? input.body,
+        corrections: note ? appendNote([], note.text, now) : [],
         heroImage: input.heroImage ? await withImageMetadata(input.heroImage) : input.heroImage,
         status: input.status,
         featured: input.featured,
@@ -554,6 +606,10 @@ export const articleService: ArticleService = {
 
   async update(id, patch, actor = SYSTEM_ACTOR) {
     const { after } = await mutateArticle(id, actor, async (current, tx) => {
+      if (patch.expectedUpdatedAt && current.updatedAt.toISOString() !== patch.expectedUpdatedAt)
+        throw new ConflictError('The article changed. Review the current version before editing.');
+      if (patch.correction && (current.status !== 'published' || patch.status === 'draft'))
+        throw new BadRequestError('Use a correction on a published story.');
       // A move to another edition re-judges all the text; otherwise only what changes.
       const movesEdition = patch.language !== undefined && patch.language !== current.language;
       assertEditionLanguage(
@@ -571,6 +627,9 @@ export const articleService: ArticleService = {
         ),
       );
       const changes: Partial<NewArticleRow> = {
+        corrections: patch.correction
+          ? appendNote(current.corrections, patch.correction.text)
+          : undefined,
         title: patch.title,
         deck: patch.deck,
         kicker: patch.kicker,
@@ -661,7 +720,7 @@ export const articleService: ArticleService = {
 
   async addCorrection(id, text, actor = SYSTEM_ACTOR) {
     const { after } = await mutateArticle(id, actor, async (current) => ({
-      corrections: [...current.corrections, { at: new Date().toISOString(), text }],
+      corrections: appendNote(current.corrections, text),
     }));
     return withTranslations(after, false);
   },

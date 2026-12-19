@@ -74,6 +74,13 @@ const WITHDRAWN_IMAGE_PATH = '/icon-512.png';
 /** Telegram's answer once a post is past the window in which a bot may delete it. */
 const CANNOT_DELETE = /message can't be deleted/i;
 
+const CAPTION_LIMIT = 1024;
+const CORRECTION: Record<Language, string> = {
+  en: 'Correction',
+  es: 'Corrección',
+  fr: 'Rectificatif',
+};
+
 const READ_STORY: Record<Language, string> = {
   en: 'Read the full story',
   es: 'Leer la noticia completa',
@@ -84,7 +91,9 @@ const READ_STORY: Record<Language, string> = {
  * before escaping, so a cut cannot split an HTML entity or a surrogate pair. */
 function buildCaption(article: Article, url: string): string {
   const label = READ_STORY[article.language];
-  const maxTitle = 1024 - label.length - 2;
+  const correction = article.corrections?.at(-1)?.text.trim();
+  const notice = correction ? CORRECTION[article.language] : '';
+  const maxTitle = CAPTION_LIMIT - label.length - 2 - (notice ? notice.length + 2 : 0);
   const headline = article.title.trim();
   const title =
     headline.length <= maxTitle
@@ -95,7 +104,17 @@ function buildCaption(article: Article, url: string): string {
           .trimEnd()}…`;
   const lines = [`<b>${escapeHtml(title)}</b>`];
   const deck = article.deck?.trim();
-  if (deck && deck !== title && deck.length + title.length + label.length + 4 <= 1024) {
+  if (correction) {
+    // A partial correction can reverse its meaning. Link to the full note if it will not fit.
+    const full = `${notice} — ${correction}`;
+    lines.push(
+      escapeHtml(full.length + title.length + label.length + 4 <= CAPTION_LIMIT ? full : notice),
+    );
+  } else if (
+    deck &&
+    deck !== title &&
+    deck.length + title.length + label.length + 4 <= CAPTION_LIMIT
+  ) {
     lines.push(escapeHtml(deck));
   }
   lines.push(`<a href="${escapeHtml(url)}">${label}</a>`);

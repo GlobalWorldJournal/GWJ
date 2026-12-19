@@ -1,9 +1,11 @@
 import {
-  NEWSLETTER_SEND_HOUR,
+  NEWSLETTER_BRIEFINGS,
+  NEWSLETTER_SEND_HOURS,
   NEWSLETTER_TIME_ZONES,
   SUPPORTED_LANGUAGES,
   type Article,
   type Language,
+  type NewsletterBriefing,
 } from '@gwj/shared-types';
 import { errorFields, logger } from '../logger';
 import type { ArticleService } from './articleService';
@@ -45,6 +47,13 @@ export function localTime(now: Date, timeZone: string): { date: string; hour: nu
   return { date: `${get('year')}-${get('month')}-${get('day')}`, hour: Number(get('hour')) };
 }
 
+type IssueResult = {
+  language: Language;
+  briefing: NewsletterBriefing;
+  sent: number;
+  failed: number;
+};
+
 /**
  * Send today's issue of every edition that is due: it is the edition's send hour
  * (in its own time zone), within the window, and there are fresh stories. Returns
@@ -54,22 +63,37 @@ export function localTime(now: Date, timeZone: string): { date: string; hour: nu
 export async function sendDueIssues(
   deps: NewsletterSenderDeps,
   now: Date = new Date(),
-): Promise<Array<{ language: Language; sent: number; failed: number }>> {
-  const results: Array<{ language: Language; sent: number; failed: number }> = [];
+): Promise<IssueResult[]> {
+  const results: IssueResult[] = [];
   if (!deps.sender.enabled) return results;
   const { domain } = deps.service.config;
   for (const language of SUPPORTED_LANGUAGES) {
     const { date, hour } = localTime(now, NEWSLETTER_TIME_ZONES[language]);
-    if (hour < NEWSLETTER_SEND_HOUR || hour >= NEWSLETTER_SEND_HOUR + NEWSLETTER_WINDOW_HOURS) {
-      continue;
-    }
-    const stories = await newsletterStories(deps.articles, language, deps.cdnBaseUrl, now);
+    const briefing = NEWSLETTER_BRIEFINGS.find((slot) => {
+      const start = NEWSLETTER_SEND_HOURS[slot];
+      return hour >= start && hour < start + NEWSLETTER_WINDOW_HOURS;
+    });
+    if (!briefing) continue;
+    // A second briefing should only feature reporting published since the
+    // morning delivery window closed. Align the cutoff with local noon.
+    const since = new Date(now);
+    since.setUTCMinutes(0, 0, 0);
+    const end = NEWSLETTER_SEND_HOURS.morning + NEWSLETTER_WINDOW_HOURS;
+    since.setUTCHours(since.getUTCHours() - (hour - end));
+    const stories = await newsletterStories(
+      deps.articles,
+      language,
+      deps.cdnBaseUrl,
+      now,
+      false,
+      briefing === 'evening' ? since : undefined,
+    );
     if (stories.length < MIN_STORIES) continue;
     let issue: ReturnType<typeof prepareDigest> | undefined;
     let sent = 0;
     let failed = 0;
     for (;;) {
-      const batch = await deps.service.claimRecipients(language, date, BATCH_SIZE);
+      const batch = await deps.service.claimRecipients(language, date, BATCH_SIZE, briefing);
       if (batch.length === 0) break;
       // Produce one set of derivatives across all batches, only when someone is due.
       if (!issue) {
@@ -77,7 +101,7 @@ export async function sendDueIssues(
           logger.warn('newsletter photo processing failed', errorFields(error));
           return stories;
         });
-        issue = prepareDigest({ language, domain, articles, now });
+        issue = prepareDigest({ language, domain, articles, now, briefing });
       }
       const personalize = issue;
       for (let i = 0; i < batch.length; i += SEND_CONCURRENCY) {
@@ -102,7 +126,7 @@ export async function sendDueIssues(
         }
       }
     }
-    if (sent + failed > 0) results.push({ language, sent, failed });
+    if (sent + failed > 0) results.push({ language, briefing, sent, failed });
   }
   return results;
 }

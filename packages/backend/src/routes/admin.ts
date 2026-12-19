@@ -157,8 +157,8 @@ export function createAdminRouter(
     },
   );
 
-  router.get('/social/deliveries', requireAdmin(), async (_req: Request, res: Response) => {
-    res.json(await recentSocialDeliveries());
+  router.get('/social/deliveries', requireAdmin(), async (req: Request, res: Response) => {
+    res.json(await recentSocialDeliveries(req.query.corrections === '1'));
   });
 
   router.get('/social/status', requireAdmin(), async (_req: Request, res: Response) => {

@@ -15,6 +15,7 @@ import { LocaleLink } from '../lib/locale';
 import { categoryLabel } from '../lib/dictionary';
 import { homeMeta } from '../lib/pageMeta';
 import { usePageMeta } from '../lib/usePageMeta';
+import { EditorialShelf } from '../components/EditorialStory';
 import { ArticleCard } from '../components/ArticleCard';
 import { AdSlot } from '../components/AdSlot';
 import { NewsletterSignup } from '../components/NewsletterSignup';
@@ -165,6 +166,7 @@ export function Home() {
         </div>
       </section>
 
+      <EditorialShelf stories={all.filter((story) => isFresh(story, now))} />
       <NewsletterSignup className="mt-6 border-t border-ink pt-5" />
 
       {/* SECTION BANDS — load more on scroll, like WSJ's front page */}

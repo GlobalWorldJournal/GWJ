@@ -31,10 +31,12 @@ import {
 import { useAuth } from './useAuth';
 import { StatusMessage } from '../components/StatusMessage';
 import { CorrectionsPanel } from './editor/CorrectionsPanel';
+import { ProductEditor } from './editor/ProductEditor';
 import { BodyEditor } from './editor/BodyEditor';
 import { useUnsavedChangesGuard } from './editor/useUnsavedChangesGuard';
 import { HistoryPanel } from './editor/HistoryPanel';
 import { SocialCardPanel } from './editor/SocialCardPanel';
+import { ThreadDraft } from './editor/ThreadDraft';
 import { TranslationsPanel } from './editor/TranslationsPanel';
 
 interface EditorForm {
@@ -153,6 +155,7 @@ function toArticleUpdate(form: EditorForm, saved: Article): ArticleUpdate {
   const slug = form.slug.trim();
   return {
     ...formContent(form),
+    expectedUpdatedAt: saved.updatedAt,
     heroImage: form.heroImage ?? (saved.heroImage ? null : undefined),
     slug: slug && slug !== saved.slug ? slug : undefined,
   };
@@ -252,8 +255,12 @@ function EditorForm({ initial, article }: EditorFormProps) {
    */
   function onSaved(next: Article, snapshot: EditorForm) {
     setSaved(next);
-    setForm((current) => ({ ...current, slug: next.slug }));
-    setBaseline({ ...snapshot, slug: next.slug });
+    setForm((current) => ({
+      ...current,
+      slug: next.slug,
+      body: current.body === snapshot.body ? next.body : current.body,
+    }));
+    setBaseline({ ...snapshot, slug: next.slug, body: next.body });
   }
 
   const save = useMutation({
@@ -386,6 +393,12 @@ function EditorForm({ initial, article }: EditorFormProps) {
       ) : null}
 
       <div className="flex flex-col gap-4">
+        <ProductEditor
+          kicker={form.kicker}
+          language={form.language}
+          body={form.body}
+          change={(kicker, body) => setForm((current) => ({ ...current, kicker, body }))}
+        />
         <Field label="Kicker">
           <TextInput value={form.kicker} onChange={(value) => update('kicker', value)} />
         </Field>
@@ -499,6 +512,8 @@ function EditorForm({ initial, article }: EditorFormProps) {
         />
 
         <BodyEditor
+          dataStory={form.kicker === 'GWJ Data'}
+          language={form.language}
           value={form.body}
           onChange={(body) => update('body', body)}
           onUploadImage={async (file) => {
@@ -545,9 +560,14 @@ function EditorForm({ initial, article }: EditorFormProps) {
             {!isLive && form.language !== 'fr' ? (
               <p className="text-[0.85rem] text-ink-soft">
                 {isFeaturedWithPhoto(form)
-                  ? `Eligible for @${metaProfilesFor(form.language).username} on Instagram and Threads. The Story waits at least 10 minutes for a confirmed feed post.`
-                  : `Only ${form.language === 'es' ? 'Spanish' : 'English'} stories with a featured rank above zero and a hero photo qualify for @${metaProfilesFor(form.language).username}.`}
+                  ? `Eligible for @${metaProfilesFor(form.language).username} on Instagram and Threads under the default rules. The Story waits at least 10 minutes for a confirmed feed post.`
+                  : `Only ${form.language === 'es' ? 'Spanish' : 'English'} stories with a featured rank above zero and a hero photo qualify for @${metaProfilesFor(form.language).username} under the default rules.`}{' '}
+                Edition rules can select stories by tag, including text-only Threads posts. Check
+                the tags and photo rights before publishing.
               </p>
+            ) : null}
+            {saved && token && !dirty && !busy && !heroUpload.isPending ? (
+              <ThreadDraft key={`${saved.id}-thread-${saved.updatedAt}`} article={saved} />
             ) : null}
             {saved?.heroImage && token && !dirty && !busy && !heroUpload.isPending ? (
               <SocialCardPanel

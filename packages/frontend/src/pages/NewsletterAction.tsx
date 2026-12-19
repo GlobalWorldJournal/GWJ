@@ -20,7 +20,7 @@ function NewsletterMessage({
   return (
     <div className="mx-auto max-w-xl py-5 text-center sm:py-10">
       <img src="/brand/avatar.svg" alt="" width={56} height={56} className="mx-auto" />
-      <p className="kicker mt-4">{t('newsletterHeading')}</p>
+      <p className="kicker mt-4">{t('newsletters')}</p>
       <div role="status" aria-live="polite" aria-atomic="true">
         <h1 className="headline mt-2 text-3xl text-balance sm:text-4xl">{title}</h1>
         {detail ? (

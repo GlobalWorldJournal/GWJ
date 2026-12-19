@@ -63,6 +63,8 @@ export interface PublishChannel {
   checkConnection?(): Promise<ConnectionState>;
   /** Publication selection never restricts withdrawals of previous posts. */
   shouldPublish?(story: SocialSelection): boolean;
+  /** The next audience window for a new, unsubmitted post. */
+  deferUntil?(article: Article, now: Date): Date | undefined;
   /**
    * Post one published article. Returning a `ref` (whatever the channel needs to
    * find the post again) records the delivery, so it can later be updated and

@@ -4,26 +4,34 @@
 
 1. Confirm the facts, headline, edition, image rights for social distribution, caption and alternative text. Check the crop especially closely for portraits, charts and images containing words.
 2. Save the draft in the editor. Under **Search & Sharing**, use **Preview social card** to inspect the JPEG, then **Download JPEG** if needed. The preview requires an admin session, sends no post and stores no derivative on the CDN. Changes require a fresh save.
-3. Use a concise title and a deck that adds context. Choose a positive **Featured** rank before publishing if the story deserves extra front-page prominence. Only featured stories with a hero photo are distributed to Instagram and Threads. Selecting a story after publication does not send it retroactively.
-4. Publish once. A connected account can send a post automatically, even if nobody opened the preview. Avoid manually posting the same story to that account. Later edits do not push another image or update existing social copy. Check corrections on both the site and the destination.
+3. Use a concise title and a deck that adds context. Choose a positive **Featured** rank before publishing if the story deserves extra front-page prominence. By default, Instagram and Threads select featured stories with a hero photo. Check for topic rules on the destination before publishing. Selecting a story after publication does not send it retroactively.
+4. Publish once. A connected account can send a post automatically, even if nobody opened the preview. Avoid manually posting the same story to that account. Later edits do not automatically replace confirmed Instagram or Threads posts. Check corrections on both the site and the destination.
 
-The compositor crops a journal-hosted hero photo to 1080 × 1350. The GWJ mark, a contrast gradient and the measured Playfair Display headline are composited from the original assets. Extremely long titles may be shortened on the image. A missing hero skips distribution. Invalid downloads, undersized images or non-journal URLs fail closed. Use the editor to upload the photo to the journal first.
+The compositor crops a journal-hosted hero photo to 1080 × 1350. The GWJ mark, a contrast gradient and the measured Playfair Display headline are composited from the original assets. Extremely long titles may be shortened on the image. A missing hero skips photo distribution. Invalid downloads, undersized images or non-journal URLs fail closed. Use the editor to upload the photo to the journal first.
 
 ## Stories and other formats
 
-For a new featured article with a photo, the English and Spanish Instagram accounts with dedicated Unified Login credentials also receive a separate Story job. It becomes eligible ten minutes after publication. It requires a confirmed feed post on the same account and an article visible in that edition’s bio list. It skips articles that have reached 24 hours since publication. The 1080 × 1920 image directs readers to the bio. The API does not attach a link sticker. For early withdrawals, check the Story in Instagram as well as the feed and remove it there if still visible.
+By default, for a new featured article with a photo, the English and Spanish Instagram accounts with dedicated Unified Login credentials also receive a separate Story job. It becomes eligible ten minutes after publication. It requires a confirmed feed post on the same account and an article visible in that edition’s bio list. It skips articles that have reached 24 hours since publication. The 1080 × 1920 image directs readers to the bio. The API does not attach a link sticker. For early withdrawals, check the Story in Instagram as well as the feed and remove it there if still visible.
 
 In **Preview social card**, check **Story** for the vertical crop and **Carousel** for the headline, context and reading prompt. A concise deck or complete lead sentence is needed for the context slide. **Reel** exports a silent 20-second MP4 on supported browsers. Check all three slides before downloading. Carousel and Reel exports stay private until an editor shares them separately. Reload the article after a version conflict so all slides use the same saved revision.
 
+### Prepare a Threads conversation
+
+After saving, click **Preview Threads draft** in **Search & Sharing**. Review the headline, edition URL, latest correction if present, deck and up to two opening paragraphs. The editor keeps each excerpt whole and shows a manual preparation notice if the thread cannot fit its per-post budget. **Download thread** saves numbered plain text locally, including on stories without a photo. Saving a different revision closes the preview. Confirm that the article is public and check the account for an automatic post before sharing any part of the draft.
+
+### Prepare a Telegram digest
+
+Open **Social deliveries** in the dashboard and choose **English digest** or **Resumen en español**. The editor selects three to five stories from the latest 30 public articles in that edition, prioritizing different sections. Only first publications within the past 24 hours qualify. Each entry links to the full article and flags recorded corrections. The download expires after 15 minutes or when the oldest included story leaves the 24-hour window, whichever comes first. Refresh to check for changes before sharing. Downloading the draft sends nothing. The existing Telegram bot continues to handle individual alerts.
+
 ### Check a first Story after enabling a new edition
 
-New featured photos use the automatic queue. For a separately approved article that was already in the feed at activation, an operator can inspect one edition and one exact article revision from the deployed backend.
+New eligible photos use the automatic queue. For a separately approved article that was already in the feed at activation, an operator can inspect one edition and one exact article revision from the deployed backend.
 
 ```sh
 bun run src/channels/storyLaunchCli.ts inspect <en-or-es> <article-id> <updatedAt-UTC-ISO> --target-database=gwj
 ```
 
-The command checks the account, the feed receipt, the bio list and Instagram's active Stories. For an approved first delivery only, if the result is `eligible`, replace `inspect` with `queue` and keep all other arguments unchanged. This creates one Story job for the normal worker. The article must be a published feature with a photo, at least ten minutes old and under 24 hours old. Any previous Story job or receipt for that article or an active Story on the account blocks the manual launch. This restriction on other active Stories applies only to this operator command.
+The command checks the account, the feed receipt, the bio list and Instagram's active Stories. For an approved first delivery only, if the result is `eligible`, replace `inspect` with `queue` and keep all other arguments unchanged. This creates one Story job for the normal worker. The article must be published, eligible for Stories, have a photo and be between ten minutes and 24 hours old. Any previous Story job or receipt for that article or an active Story on the account blocks the manual launch. This restriction on other active Stories applies only to this operator command.
 
 After the dashboard confirms delivery, run `inspect` again. A `live` result means the receipt matches a media ID in Instagram's active Stories. The command only displays a permalink for the expected profile. If the check fails, inspect the dashboard and account before taking further action. Never republish the article to trigger a Story.
 
@@ -32,6 +40,12 @@ After the dashboard confirms delivery, run `inspect` again. A `live` result mean
 In the dashboard, open **Social deliveries**. The private report shows the latest job per article and channel from recent activity, up to 60 entries. It starts with the last 24 hours. Use **Include older deliveries** to review earlier entries. Filter by format and edition, then use **Refresh deliveries** to request a new snapshot. Times are UTC. A pending Story shows the earliest time the worker can try it. A retry has its own deadline. For 24 hours after confirmation, the account link opens that edition’s Instagram Stories. A Story removed early may no longer appear.
 
 **Confirmed** means GWJ has a matching publication receipt. It cannot tell whether someone later deleted the post on the platform. For **Needs review**, check the destination before taking any action. A lost confirmation can follow a successful post. **Skipped** means the worker finished without a recorded publication. The report never sends or retries a post.
+
+### Review corrections after distribution
+
+When GWJ records a public correction, the Telegram worker edits the original text or photo message using the latest note and article link. If the full note exceeds the caption budget, only the correction label and link accompany the headline. The dashboard separately lists up to 60 confirmed English and Spanish Meta deliveries where the article was corrected after delivery began. Format and edition filters apply across all dates so a recent correction to an older story remains visible. Corrections recorded while a post was in progress can appear here even if the final text was already correct.
+
+Open the linked article and profile to compare the current text, captions and image with the post. Handle corrections on Instagram and Threads directly, including Stories where relevant. The report does not track manual edits, deletions or acknowledgements. A row remains visible while the article and matching receipt exist and the correction is within the most recent 60 matches. The admin request uses `GET /api/admin/social/deliveries?corrections=1`. Earlier clients receive the original report when they omit the parameter.
 
 ## Reader engagement
 
@@ -75,7 +89,27 @@ Use the suffixes above on account IDs, tokens and Threads switches. Keep secrets
 
 ### Deployment controls
 
-The app reads the variables in [the environment example](../.env.example). The desk selects articles using Featured rank above zero and a hero photo. The worker checks both before sending. If either is removed before submission it discards the unfinished container. An already-submitted post must still be reconciled or withdrawn.
+The app reads the variables in [the environment example](../.env.example). Without an explicit rule, each Instagram and Threads destination selects articles with a positive Featured rank and a hero photo. The new policy does not change that default or enable accounts.
+
+To select by topic independently of front-page rank, set `SOCIAL_PUBLISHING_RULES` to a JSON object in the backend environment, or pass the same JSON string as Terraform variable `social_publishing_rules`. Use public editorial tags only. These rules contain no credentials. This example selects Spanish coverage of energy and English coverage of markets on their respective Threads accounts.
+
+```json
+{
+  "es": {
+    "threads": { "tags": ["Energía"], "allowText": true, "hoursUtc": [7, 22], "urgentTags": ["Última hora"] },
+    "instagram": { "tags": ["Energía"], "stories": true, "hoursUtc": [9, 20] }
+  },
+  "en": {
+    "threads": { "tags": ["Markets"], "hoursUtc": [13, 2] }
+  }
+}
+```
+
+- A rule replaces selection only for the named destination and edition. A story needs at least one exact tag match after trimming, Unicode normalization and case folding. Rules accept up to 20 tags, with no wildcards. An empty `tags` list suspends new posts for that destination. Omitting a destination restores the default. English and Spanish support topic selection. French keeps the default.
+- Instagram always needs a photo. Under a topic rule, automatic Stories additionally require `stories: true` and the usual feed receipt. Threads can post just text and a link when the article has no hero photo and `allowText: true` is set. A broken photo still fails the job.
+- Choose `hoursUtc` using the edition’s readership. Delivery can start at the first hour and stops before the second, including windows across midnight. Omitting the window allows all hours. Matching `urgentTags` bypasses the window only if the story already matches `tags`. Urgency preserves the Story delay, account verification and container checks.
+- The worker checks eligibility before contacting Meta and on resumption. It discards unsubmitted containers when an article no longer qualifies. Under topic rules, stories stop qualifying 24 hours after first publication. A submitted post still requires reconciliation or withdrawal. Changes to tags and configuration do not backfill previous publications.
+- Test a single edition first. Roll out the same rules to every worker and check pending jobs during the transition. Removing a rule restores featured-photo selection for future jobs. Use an empty list to pause selection while preserving withdrawal and reconciliation access.
 
 In AWS, the standalone GWJ Terraform stack in [infra](../infra/README.md) provisions empty SecureString slots under `/gwj/` and injects them into the backend task. Review the plan and apply separately from the application rollout. The stack adopts the six existing English and Spanish social parameters by name. Both Threads editions are enabled by default. To pause both, set the following value and deploy the revised task definition.
 
@@ -99,7 +133,7 @@ If confirmation is lost, check the destination and the corresponding `channel_jo
 
 ### Threads timing and incident review
 
-After a successful media upload, the worker stores the container and releases the job until at least 30 seconds have elapsed from the creation response. The dashboard shows this as pending. The next worker checks the account and article again. It publishes only once the container is ready. See [Meta’s publishing guide](https://developers.facebook.com/documentation/threads/posts/).
+After Threads creates the text or image container, the worker stores its ID and releases the job until at least 30 seconds have elapsed from the creation response. The dashboard shows this as pending. The next worker checks the account and article again. It publishes only once the container is ready. See [Meta’s publishing guide](https://developers.facebook.com/documentation/threads/posts/).
 
 A request rejected at the final publish step can leave a submitted checkpoint. **Do not resume after an ambiguous timeout, an unknown outcome, an authentication problem or a moderation decision.** Check the provider response, the correct public profile and the original job. A confirmed rejection at the publish step, a verified operator and an article still approved for distribution are required for manual recovery.
 

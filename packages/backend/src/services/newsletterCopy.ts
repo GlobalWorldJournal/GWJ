@@ -1,4 +1,4 @@
-import type { Language } from '@gwj/shared-types';
+import type { Language, NewsletterBriefing } from '@gwj/shared-types';
 
 /** Reader-facing text for the email and its public sample. */
 export interface NewsletterCopy {
@@ -74,3 +74,37 @@ export const NEWSLETTER_COPY: Record<Language, NewsletterCopy> = {
     minutes: (n) => `${n} min de lecture`,
   },
 };
+
+const evening: Record<
+  Language,
+  Pick<NewsletterCopy, 'digestName' | 'confirmSubject' | 'confirmIntro' | 'digestFooter'>
+> = {
+  en: {
+    digestName: 'Evening Briefing',
+    confirmSubject: 'Confirm your GWJ Evening Briefing subscription',
+    confirmIntro:
+      'Confirm your email to receive our Evening Briefing in English. This subscription is separate from the morning edition.',
+    digestFooter:
+      'You signed up for the Evening Briefing. Unsubscribing here only cancels this edition.',
+  },
+  es: {
+    digestName: 'Resumen de la noche',
+    confirmSubject: 'Confirma tu suscripción al Resumen de la noche de GWJ',
+    confirmIntro:
+      'Confirma tu correo para recibir el Resumen de la noche en español. Esta suscripción es independiente del boletín de la mañana.',
+    digestFooter: 'Te suscribiste al Resumen de la noche. La baja solo afecta a este boletín.',
+  },
+  fr: {
+    digestName: 'Le point du soir',
+    confirmSubject: 'Confirmez votre abonnement à la newsletter du soir de GWJ',
+    confirmIntro:
+      'Confirmez votre adresse e-mail pour recevoir Le point du soir en français. Cet abonnement est indépendant de celui du matin.',
+    digestFooter:
+      'Vous recevez Le point du soir à votre demande. Le désabonnement ne concerne que cette newsletter.',
+  },
+};
+
+export function briefingCopy(language: Language, briefing: NewsletterBriefing = 'morning') {
+  const copy = NEWSLETTER_COPY[language];
+  return briefing === 'evening' ? { ...copy, ...evening[language] } : copy;
+}

@@ -49,6 +49,7 @@ export async function newsletterStories(
   cdn: string,
   now: Date,
   preview = false,
+  since?: Date,
 ): Promise<Article[]> {
   const { data } = await articles.list({
     language,
@@ -60,7 +61,10 @@ export async function newsletterStories(
     (a) => a.status === 'published' && a.language === language && a.publishedAt,
   );
   const fresh = published.filter(
-    (a) => a.publishedAt && Date.parse(a.publishedAt) >= now.getTime() - FRESH_MS,
+    (a) =>
+      a.publishedAt &&
+      Date.parse(a.publishedAt) >= (since?.getTime() ?? now.getTime() - FRESH_MS) &&
+      (!since || Date.parse(a.publishedAt) <= now.getTime()),
   );
   const stories = preview && !fresh.length ? published : fresh;
   return selectStories(stories).map((a) => ({ ...a, heroImage: issuePhoto(a, cdn) }));

@@ -70,6 +70,22 @@ describe('Newsletters', () => {
     },
   );
 
+  it('selects only one briefing at a time and previews the chosen issue', () => {
+    view('es');
+    const morning = screen.getByRole('radio', { name: /Resumen de la mañana.*07:00/ });
+    const evening = screen.getByRole('radio', { name: /Resumen de la noche.*19:00/ });
+    expect(morning).toBeChecked();
+    expect(evening).not.toBeChecked();
+    fireEvent.click(evening);
+    expect(morning).not.toBeChecked();
+    expect(evening).toBeChecked();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Resumen de la noche');
+    expect(screen.getByRole('link', { name: /Ver el boletín de muestra/ })).toHaveAttribute(
+      'href',
+      expect.stringContaining('?language=es&briefing=evening'),
+    );
+  });
+
   it('links a recent story with its localized section, date and responsive photo', () => {
     view('es', [
       { ...article, id: '2', slug: 'otra', title: 'Otra noticia' },

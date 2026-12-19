@@ -1,5 +1,11 @@
 import { useState } from 'react';
-import { telegramChannelFor, type PublicArticle } from '@gwj/shared-types';
+import { useSearchParams } from 'react-router-dom';
+import {
+  NEWSLETTER_BRIEFINGS,
+  NEWSLETTER_SEND_HOURS,
+  telegramChannelFor,
+  type PublicArticle,
+} from '@gwj/shared-types';
 import { NewsletterSignup } from '../../components/NewsletterSignup';
 import { useEditionArticles } from '../../components/SiteRail';
 import { EmailIcon, TelegramIcon } from '../../components/SocialIcons';
@@ -80,6 +86,9 @@ export function Newsletters() {
   const { lang, t } = useLang();
   const telegram = telegramChannelFor(lang);
   const copy = NEWSLETTERS_COPY[lang];
+  const [params, setParams] = useSearchParams();
+  const evening = params.get('briefing') === 'evening';
+  const briefing = evening ? 'evening' : 'morning';
   // Reuse the rail's edition query. The sample never blocks the sign-up.
   const edition = useEditionArticles(lang);
   const now = Date.now();
@@ -95,12 +104,42 @@ export function Newsletters() {
             {copy.frequency}
           </p>
           <h1 className="headline mt-3 text-4xl text-balance sm:text-[2.75rem]">
-            {t('newsletterHeading')}
+            {t(evening ? 'newsletterEveningHeading' : 'newsletterHeading')}
           </h1>
-          <p className="mt-4 text-lg leading-snug text-pretty text-ink-soft">{copy.intro}</p>
-          <NewsletterSignup formOnly className="mt-5" />
+          <fieldset className="mt-4 border-y border-rule py-2 font-label">
+            <legend className="pr-2 text-xs font-semibold text-muted">
+              {copy.choose} · {copy.city}
+            </legend>
+            {NEWSLETTER_BRIEFINGS.map((slot) => (
+              <label
+                key={slot}
+                className="flex min-h-10 cursor-pointer items-center gap-2 text-sm font-semibold"
+              >
+                <input
+                  type="radio"
+                  name="briefing"
+                  value={slot}
+                  checked={briefing === slot}
+                  className="size-4 accent-accent"
+                  onChange={() => {
+                    const next = new URLSearchParams(params);
+                    next.set('briefing', slot);
+                    setParams(next, { replace: true, preventScrollReset: true });
+                  }}
+                />
+                {t(slot === 'evening' ? 'newsletterEveningHeading' : 'newsletterHeading')}
+                <span className="ml-auto tabular-nums">
+                  {String(NEWSLETTER_SEND_HOURS[slot]).padStart(2, '0')}:00
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          <p className="mt-4 text-lg leading-snug text-pretty text-ink-soft">
+            {evening ? copy.eveningIntro : copy.intro}
+          </p>
+          <NewsletterSignup formOnly briefing={briefing} className="mt-5" />
           <a
-            href={`${API_BASE_URL}/api/newsletter/preview?language=${lang}`}
+            href={`${API_BASE_URL}/api/newsletter/preview?language=${lang}&briefing=${briefing}`}
             target="_blank"
             rel="noopener noreferrer"
             className="mt-2 inline-flex min-h-11 items-center gap-2 font-label text-sm font-semibold hover:text-accent"
