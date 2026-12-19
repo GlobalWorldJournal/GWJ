@@ -1,6 +1,8 @@
 import { Router, type RequestHandler } from 'express';
 import rateLimit from 'express-rate-limit';
 import {
+  LanguageSchema,
+  DEFAULT_LANGUAGE,
   NewsletterSubscribeInputSchema,
   NewsletterTokenInputSchema,
   type NewsletterConfirmResponse,
@@ -11,6 +13,9 @@ import {
 } from '@gwj/shared-types';
 import { ServiceUnavailableError } from '../errors';
 import { validate } from '../middleware/validate';
+import { articleService } from '../services/articleService';
+import { renderNewsletterPreview } from '../services/newsletterEmail';
+import { newsletterStories } from '../services/newsletterIssue';
 import type { NewsletterService } from '../services/newsletterService';
 
 const RATE_WINDOW_MS = 15 * 60 * 1000;
@@ -34,13 +39,47 @@ function limiter(max: number): RequestHandler {
  * the body (the reader's page) or in the query string (a mail client's one-click
  * unsubscribe POST, RFC 8058, whose body is a form and not ours to parse).
  */
-export function createNewsletterRouter(service: NewsletterService, accepting: boolean): Router {
+export function createNewsletterRouter(
+  service: NewsletterService,
+  accepting: boolean,
+  cdnBaseUrl: string,
+): Router {
   const router = Router();
 
   router.get('/status', (_req, res) => {
     res.set('Cache-Control', STATUS_CACHE_CONTROL);
     const body: NewsletterStatusResponse = { accepting };
     res.json(body);
+  });
+
+  // A public sample, never a subscriber's copy. No token, email, or new media writes.
+  router.get('/preview', limiter(LINK_MAX), async (req, res, next) => {
+    const parsed = LanguageSchema.default(DEFAULT_LANGUAGE).safeParse(req.query.language);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid language' });
+      return;
+    }
+    try {
+      const language = parsed.data;
+      const { domain } = service.config;
+      const articles = await newsletterStories(
+        articleService,
+        language,
+        cdnBaseUrl,
+        new Date(),
+        true,
+      );
+      const now = articles[0]?.publishedAt ? new Date(articles[0].publishedAt) : new Date();
+      const preview = renderNewsletterPreview({ language, domain, articles, now }, accepting);
+      res.set({
+        'Cache-Control': STATUS_CACHE_CONTROL,
+        'X-Robots-Tag': 'noindex, nofollow',
+        'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; img-src https://${domain} ${new URL(cdnBaseUrl).origin}; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`,
+      });
+      res.type('html').send(preview);
+    } catch (err) {
+      next(err);
+    }
   });
 
   router.post(

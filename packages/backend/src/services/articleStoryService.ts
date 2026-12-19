@@ -1,4 +1,4 @@
-import type { Article, Category, Language } from '@gwj/shared-types';
+import { categoryLabel, type Article, type Language } from '@gwj/shared-types';
 import sharp, { type OverlayOptions } from 'sharp';
 import { UnprocessableEntityError } from '../errors';
 import { loadArticleArtwork, MAX_INPUT_PIXELS } from './articleCardService';
@@ -26,36 +26,11 @@ type StoryArticle = Pick<Article, 'title' | 'language' | 'category' | 'heroImage
 type CarouselArticle = StoryArticle & Pick<Article, 'deck' | 'body'>;
 export type CarouselSlide = 1 | 2 | 3;
 
-const sections: Record<Exclude<Language, 'en'>, Record<Category, string>> = {
-  es: {
-    World: 'Mundo',
-    Business: 'Negocios',
-    Markets: 'Mercados',
-    Tech: 'Tecnología',
-    Politics: 'Política',
-    Opinion: 'Opinión',
-    Arts: 'Cultura',
-  },
-  fr: {
-    World: 'Monde',
-    Business: 'Affaires',
-    Markets: 'Marchés',
-    Tech: 'Tech',
-    Politics: 'Politique',
-    Opinion: 'Opinion',
-    Arts: 'Arts',
-  },
-};
-
 const copy = {
   en: { context: 'In context', read: 'Read the full story at the link in our bio.' },
   es: { context: 'En contexto', read: 'Lee la noticia completa en el enlace de la bio.' },
   fr: { context: 'En contexte', read: 'Retrouvez l’article complet via le lien en bio.' },
 } as const satisfies Record<Language, { context: string; read: string }>;
-
-function section({ language, category }: StoryArticle): string {
-  return language === 'en' ? category : sections[language][category];
-}
 
 function photoCrop(photo: Buffer, height: number) {
   return sharp(photo, { limitInputPixels: MAX_INPUT_PIXELS })
@@ -133,7 +108,10 @@ async function cover(
   const layers: OverlayOptions[] = [
     ...headerLayers,
     { input: shade, top: start, left: 0 },
-    ...(await eyebrow(slide === 3 ? 'The Global World Journal' : section(article), sectionTop)),
+    ...(await eyebrow(
+      slide === 3 ? 'The Global World Journal' : categoryLabel(article.category, article.language),
+      sectionTop,
+    )),
     { input: headline.data, top: titleTop, left: SIDE_MARGIN },
   ];
   if (direction) {

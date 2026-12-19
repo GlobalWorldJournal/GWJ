@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
 import request from 'supertest';
 import type { Express } from 'express';
-import { CATEGORIES, NEWSLETTER_TIME_ZONES } from '@gwj/shared-types';
+import { type Article, CATEGORIES, NEWSLETTER_TIME_ZONES } from '@gwj/shared-types';
 import { loadEnv, resetEnvCache, type Env } from '../env';
 import { buildApp } from '../app';
 import { getDb } from '../db/client';
@@ -240,7 +240,82 @@ describe('sending the daily issue', () => {
     service,
     sender,
     articles: articleService,
+    cdnBaseUrl: 'https://cdn.example.test',
+    preparePhotos: async (stories: readonly Article[]) => [...stories],
     apiBaseUrl: 'https://api.example.test',
+  });
+
+  it('previews only the requested public edition without mailing, claiming or exposing a reader', async () => {
+    await confirmed('reader@example.com', 'es');
+    sent = [];
+    await publishStories(1, 'es');
+    await publishStories(1, 'en');
+    await articleService.create({
+      title: 'Unpublished',
+      category: 'World',
+      language: 'es',
+      author: 'Nate',
+      body: 'Texto',
+      status: 'draft',
+      featured: 0,
+      tags: [],
+      seo: {},
+    });
+    const res = await request(app).get('/api/newsletter/preview?language=es');
+    expect(res.status).toBe(200);
+    expect(res.type).toBe('text/html');
+    expect(res.headers['content-security-policy']).toContain("default-src 'none'");
+    expect(res.headers['content-security-policy']).toContain('https://cdn.example.test');
+    expect(res.headers['x-robots-tag']).toContain('noindex');
+    expect(res.text).toContain('Boletín de muestra');
+    expect(res.text).toContain('Story es 0');
+    expect(res.text).toContain('/es/newsletters');
+    for (const privateText of [
+      'Story en 0',
+      'Unpublished',
+      'utm_source=newsletter',
+      'token=',
+      'unsubscribe',
+      'reader@example.com',
+    ])
+      expect(res.text).not.toContain(privateText);
+    expect(sent).toHaveLength(0);
+    expect(await service.claimRecipients('es', '2026-12-19', 10)).toHaveLength(1);
+  });
+
+  it('handles an empty sample and rejects unsupported languages', async () => {
+    const empty = await request(app).get('/api/newsletter/preview');
+    expect(empty.text).toContain('Our next selection');
+    expect(empty.text).not.toContain('undefined');
+    expect((await request(app).get('/api/newsletter/preview?language=xx')).status).toBe(400);
+  });
+
+  it('processes photos once across batches and preserves the issue on failure', async () => {
+    await publishStories(3);
+    await confirmed('a@example.com');
+    await confirmed('b@example.com');
+    sent = [];
+    let calls = 0;
+    const options = {
+      ...deps(),
+      service: {
+        ...service,
+        claimRecipients: (language: Article['language'], date: string) =>
+          service.claimRecipients(language, date, 1),
+      },
+      preparePhotos: async () => {
+        calls++;
+        throw new Error('transient failure');
+      },
+    };
+    const now = morning();
+    expect(await sendDueIssues(options, now)).toEqual([{ language: 'en', sent: 2, failed: 0 }]);
+    expect(await sendDueIssues(options, now)).toEqual([]);
+    expect(calls).toBe(1);
+    expect(sent[0]?.html).toContain('Story en');
+    expect(sent[0]?.headers?.['List-Unsubscribe']).not.toEqual(
+      sent[1]?.headers?.['List-Unsubscribe'],
+    );
   });
 
   it('mails each confirmed reader one issue with working unsubscribe links, once per day', async () => {

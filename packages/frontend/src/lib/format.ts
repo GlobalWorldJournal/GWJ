@@ -1,7 +1,7 @@
 import { LANGUAGE_LOCALES, type Language } from '@gwj/shared-types';
 
-/** Average adult silent-reading speed, for "N min read". */
-const WORDS_PER_MINUTE = 230;
+export { readingMinutes } from '@gwj/shared-types';
+
 /** An edit this soon after publication is part of publishing, not an update. */
 const UPDATE_THRESHOLD_MS = 10 * 60 * 1000;
 
@@ -29,12 +29,6 @@ export function formatDateTime(iso: string, lang: Language): string {
   return new Intl.DateTimeFormat(bcp47(lang), { dateStyle: 'long', timeStyle: 'short' }).format(
     date,
   );
-}
-
-/** Whole minutes to read a Markdown body (never less than one). */
-export function readingMinutes(markdown: string): number {
-  const words = markdown.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
-  return Math.max(1, Math.round(words / WORDS_PER_MINUTE));
 }
 
 /** Whether a story was materially updated after it went live. */

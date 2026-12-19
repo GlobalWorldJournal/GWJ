@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { confirmNewsletter, unsubscribeFromNewsletter } from '../lib/api';
@@ -5,19 +6,44 @@ import { useLang } from '../lib/i18n';
 import { LocaleLink } from '../lib/locale';
 import { staticMeta } from '../lib/pageMeta';
 import { usePageMeta } from '../lib/usePageMeta';
-import { StatusMessage } from '../components/StatusMessage';
 
-function BackHome() {
+function NewsletterMessage({
+  title,
+  detail,
+  children,
+}: {
+  title: string;
+  detail?: string;
+  children?: ReactNode;
+}) {
   const { t } = useLang();
   return (
-    <p className="text-center">
-      <LocaleLink
-        to="/"
-        className="label inline-block border-b-2 border-accent pb-1 text-[0.75rem] text-accent"
-      >
-        {t('backToFrontPage')}
-      </LocaleLink>
-    </p>
+    <div className="mx-auto max-w-xl py-5 text-center sm:py-10">
+      <img src="/brand/avatar.svg" alt="" width={56} height={56} className="mx-auto" />
+      <p className="kicker mt-4">{t('newsletterHeading')}</p>
+      <div role="status" aria-live="polite" aria-atomic="true">
+        <h1 className="headline mt-2 text-3xl text-balance sm:text-4xl">{title}</h1>
+        {detail ? (
+          <p className="mt-3 text-lg leading-snug text-balance text-ink-soft">{detail}</p>
+        ) : null}
+      </div>
+      {children}
+      <div className="mt-7 border-t-3 border-double border-ink pt-3">
+        <LocaleLink
+          to="/"
+          className="inline-flex min-h-11 items-center font-label text-sm font-semibold underline underline-offset-4 hover:text-accent"
+        >
+          {t('backToFrontPage')}
+        </LocaleLink>
+      </div>
+    </div>
+  );
+}
+
+function InvalidLink() {
+  const { t } = useLang();
+  return (
+    <NewsletterMessage title={t('newsletterInvalidTitle')} detail={t('newsletterInvalidDetail')} />
   );
 }
 
@@ -35,23 +61,13 @@ export function NewsletterConfirm() {
     staleTime: Number.POSITIVE_INFINITY,
   });
 
-  if (token.length === 0 || confirmation.isError) {
-    return (
-      <>
-        <StatusMessage title={t('newsletterInvalidTitle')} detail={t('newsletterInvalidDetail')} />
-        <BackHome />
-      </>
-    );
-  }
-  if (!confirmation.isSuccess) return <StatusMessage title={t('newsletterConfirming')} />;
+  if (token.length === 0 || confirmation.isError) return <InvalidLink />;
+  if (!confirmation.isSuccess) return <NewsletterMessage title={t('newsletterConfirming')} />;
   return (
-    <>
-      <StatusMessage
-        title={t('newsletterConfirmedTitle')}
-        detail={t('newsletterConfirmedDetail')}
-      />
-      <BackHome />
-    </>
+    <NewsletterMessage
+      title={t('newsletterConfirmedTitle')}
+      detail={t('newsletterConfirmedDetail')}
+    />
   );
 }
 
@@ -66,37 +82,28 @@ export function NewsletterUnsubscribe() {
   usePageMeta(staticMeta('/newsletter/unsubscribe', lang));
   const unsubscribe = useMutation({ mutationFn: () => unsubscribeFromNewsletter(token) });
 
-  if (token.length === 0 || unsubscribe.isError) {
-    return (
-      <>
-        <StatusMessage title={t('newsletterInvalidTitle')} detail={t('newsletterInvalidDetail')} />
-        <BackHome />
-      </>
-    );
-  }
+  if (token.length === 0 || unsubscribe.isError) return <InvalidLink />;
   if (unsubscribe.isSuccess) {
     return (
-      <>
-        <StatusMessage
-          title={t('newsletterUnsubscribedTitle')}
-          detail={t('newsletterUnsubscribedDetail')}
-        />
-        <BackHome />
-      </>
+      <NewsletterMessage
+        title={t('newsletterUnsubscribedTitle')}
+        detail={t('newsletterUnsubscribedDetail')}
+      />
     );
   }
   return (
-    <div className="py-6 text-center sm:py-8">
-      <h1 className="headline text-2xl text-ink">{t('newsletterUnsubscribeTitle')}</h1>
-      <p className="mt-2 text-muted">{t('newsletterUnsubscribeDetail')}</p>
+    <NewsletterMessage
+      title={t('newsletterUnsubscribeTitle')}
+      detail={t('newsletterUnsubscribeDetail')}
+    >
       <button
         type="button"
         disabled={unsubscribe.isPending}
         onClick={() => unsubscribe.mutate()}
-        className="label mt-6 border border-ink bg-ink px-5 py-2 text-[0.6875rem] tracking-[0.12em] text-paper transition-colors hover:border-accent hover:bg-accent disabled:opacity-60"
+        className="label mt-6 min-h-11 cursor-pointer border border-ink bg-ink px-5 py-2 text-xs font-semibold text-paper transition-colors hover:border-accent hover:bg-accent disabled:cursor-wait disabled:opacity-60"
       >
         {t('newsletterUnsubscribeButton')}
       </button>
-    </div>
+    </NewsletterMessage>
   );
 }

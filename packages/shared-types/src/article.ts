@@ -283,3 +283,11 @@ export const ArticleRevisionSchema = ArticleRevisionSummarySchema.extend({
   snapshot: ArticleSnapshotSchema,
 });
 export type ArticleRevision = z.infer<typeof ArticleRevisionSchema>;
+
+/** Average adult silent-reading speed, for "N min read". */
+const WORDS_PER_MINUTE = 230;
+/** Whole minutes to read a Markdown body (never less than one). */
+export function readingMinutes(markdown: string): number {
+  const words = markdown.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+  return Math.max(1, Math.round(words / WORDS_PER_MINUTE));
+}

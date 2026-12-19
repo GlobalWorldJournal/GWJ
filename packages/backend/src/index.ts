@@ -5,6 +5,8 @@ import { connectDb, disconnectDb } from './db/client';
 import { buildApp } from './app';
 import { startScheduler } from './services/scheduler';
 import { startOutboxWorker } from './channels/outbox';
+import { createUploadService } from './services/uploadService';
+import { prepareNewsletterPhotos } from './services/newsletterPhotos';
 import { startNewsletterSender } from './services/newsletterSender';
 import { articleService } from './services/articleService';
 import { errorFields, logger } from './logger';
@@ -33,7 +35,8 @@ async function bootstrap(): Promise<void> {
   await connectDb(env.DATABASE_URL);
   // buildApp registers the distribution channels (Mastodon + Telegram); this
   // process also works their outbox, like every backend task.
-  const { app, activityPub, channels, stopChannels, newsletter } = buildApp(env);
+  const uploadService = createUploadService(env);
+  const { app, activityPub, channels, stopChannels, newsletter } = buildApp(env, { uploadService });
   logger.info('activitypub ready', {
     domain: activityPub.registry.domain,
     actors: activityPub.registry.all.length,
@@ -45,6 +48,8 @@ async function bootstrap(): Promise<void> {
     service: newsletter.service,
     sender: newsletter.sender,
     articles: articleService,
+    cdnBaseUrl: env.CDN_BASE_URL,
+    preparePhotos: (stories) => prepareNewsletterPhotos(stories, env.CDN_BASE_URL, uploadService),
     apiBaseUrl: env.API_BASE_URL,
   });
 
