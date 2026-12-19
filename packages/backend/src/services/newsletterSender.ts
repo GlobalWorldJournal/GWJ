@@ -8,20 +8,18 @@ import {
 import { errorFields, logger } from '../logger';
 import type { ArticleService } from './articleService';
 import type { EmailSender } from './emailSender';
-import { DIGEST_MAX_STORIES, newsletterPageUrl, renderDigestEmail } from './newsletterEmail';
+import { newsletterPageUrl, prepareDigest } from './newsletterEmail';
+import { newsletterStories } from './newsletterIssue';
 import type { NewsletterService } from './newsletterService';
 
 /** How often the sender looks for an issue that is due. */
 export const NEWSLETTER_INTERVAL_MS = 60_000;
 /** An issue goes out from the send hour for this many hours, then that day is skipped. */
 export const NEWSLETTER_WINDOW_HOURS = 5;
-/** Only stories this fresh make an issue: it is a morning briefing, not an archive. */
-const FRESH_HOURS = 36;
 /** Fewer fresh stories than this and the day's issue is not worth sending. */
 const MIN_STORIES = 3;
 const BATCH_SIZE = 50;
 const SEND_CONCURRENCY = 10;
-const HOUR_MS = 60 * 60 * 1000;
 
 export interface NewsletterSenderDeps {
   service: NewsletterService;
@@ -29,6 +27,8 @@ export interface NewsletterSenderDeps {
   articles: Pick<ArticleService, 'list'>;
   /** The API's public origin, for the one-click unsubscribe endpoint. */
   apiBaseUrl: string;
+  cdnBaseUrl: string;
+  preparePhotos: (articles: readonly Article[]) => Promise<Article[]>;
 }
 
 /** The edition-local calendar date (`YYYY-MM-DD`) and hour (0–23) of `now`. */
@@ -43,21 +43,6 @@ export function localTime(now: Date, timeZone: string): { date: string; hour: nu
   }).formatToParts(now);
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
   return { date: `${get('year')}-${get('month')}-${get('day')}`, hour: Number(get('hour')) };
-}
-
-async function freshStories(
-  articles: Pick<ArticleService, 'list'>,
-  language: Language,
-  now: Date,
-): Promise<Article[]> {
-  const { data } = await articles.list({
-    language,
-    sort: 'latest',
-    page: 1,
-    limit: DIGEST_MAX_STORIES,
-  });
-  const since = now.getTime() - FRESH_HOURS * HOUR_MS;
-  return data.filter((a) => a.publishedAt !== null && Date.parse(a.publishedAt) >= since);
 }
 
 /**
@@ -78,22 +63,29 @@ export async function sendDueIssues(
     if (hour < NEWSLETTER_SEND_HOUR || hour >= NEWSLETTER_SEND_HOUR + NEWSLETTER_WINDOW_HOURS) {
       continue;
     }
-    const stories = await freshStories(deps.articles, language, now);
+    const stories = await newsletterStories(deps.articles, language, deps.cdnBaseUrl, now);
     if (stories.length < MIN_STORIES) continue;
+    let issue: ReturnType<typeof prepareDigest> | undefined;
     let sent = 0;
     let failed = 0;
     for (;;) {
       const batch = await deps.service.claimRecipients(language, date, BATCH_SIZE);
       if (batch.length === 0) break;
+      // Produce one set of derivatives across all batches, only when someone is due.
+      if (!issue) {
+        const articles = await deps.preparePhotos(stories).catch((error: unknown) => {
+          logger.warn('newsletter photo processing failed', errorFields(error));
+          return stories;
+        });
+        issue = prepareDigest({ language, domain, articles, now });
+      }
+      const personalize = issue;
       for (let i = 0; i < batch.length; i += SEND_CONCURRENCY) {
         const outcomes = await Promise.allSettled(
           batch.slice(i, i + SEND_CONCURRENCY).map(async (reader) => {
             const token = encodeURIComponent(deps.service.unsubscribeToken(reader.id));
             await deps.sender.send(
-              renderDigestEmail({
-                language,
-                articles: stories,
-                domain,
+              personalize({
                 to: reader.email,
                 unsubscribePageUrl: `${newsletterPageUrl(domain, language, 'unsubscribe')}?token=${token}`,
                 unsubscribeApiUrl: `${deps.apiBaseUrl}/api/newsletter/unsubscribe?token=${token}`,

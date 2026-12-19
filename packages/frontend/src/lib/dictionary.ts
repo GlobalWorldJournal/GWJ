@@ -117,7 +117,7 @@ const EN = {
   metaNotFoundDescription: 'The Global World Journal — independent global news.',
   metaFeedDescription: 'Breaking news and in-depth reporting from The Global World Journal.',
   newsletterNavLink: 'Get the newsletter',
-  newsletterHeading: 'The Morning Briefing',
+  newsletterHeading: 'Morning Briefing',
   newsletterPrompt: 'The day’s most important stories in your inbox every morning. Free.',
   newsletterEmailLabel: 'Email address',
   newsletterButton: 'Sign up',
@@ -127,7 +127,7 @@ const EN = {
   newsletterPrivacy: 'One email a day. Unsubscribe any time.',
   newsletterConfirming: 'Confirming your subscription…',
   newsletterConfirmedTitle: 'You’re subscribed',
-  newsletterConfirmedDetail: 'The Morning Briefing will arrive in your inbox every morning.',
+  newsletterConfirmedDetail: 'Look for the next Morning Briefing in your inbox.',
   newsletterInvalidTitle: 'This link is not valid',
   newsletterInvalidDetail:
     'It may have expired or been used already. You can sign up again at any time.',
@@ -244,7 +244,7 @@ const ES: Record<DictKey, string> = {
   metaFeedDescription:
     'Noticias de última hora y periodismo en profundidad de The Global World Journal.',
   newsletterNavLink: 'Recibe el boletín',
-  newsletterHeading: 'El resumen de la mañana',
+  newsletterHeading: 'Resumen de la mañana',
   newsletterPrompt: 'Las noticias más importantes del día en tu correo cada mañana. Gratis.',
   newsletterEmailLabel: 'Correo electrónico',
   newsletterButton: 'Suscribirme',
@@ -255,7 +255,7 @@ const ES: Record<DictKey, string> = {
   newsletterPrivacy: 'Un correo al día. Puedes darte de baja cuando quieras.',
   newsletterConfirming: 'Confirmando tu suscripción…',
   newsletterConfirmedTitle: 'Ya estás suscrito',
-  newsletterConfirmedDetail: 'El resumen de la mañana llegará a tu correo cada mañana.',
+  newsletterConfirmedDetail: 'Recibirás el próximo boletín en tu correo.',
   newsletterInvalidTitle: 'Este enlace no es válido',
   newsletterInvalidDetail:
     'Puede haber caducado o haberse usado ya. Puedes volver a suscribirte cuando quieras.',
@@ -382,7 +382,7 @@ const FR: Record<DictKey, string> = {
   newsletterPrivacy: 'Un e-mail par jour. Désabonnement possible à tout moment.',
   newsletterConfirming: 'Confirmation de votre inscription…',
   newsletterConfirmedTitle: 'Vous êtes inscrit',
-  newsletterConfirmedDetail: 'Le point du matin arrivera dans votre boîte mail chaque matin.',
+  newsletterConfirmedDetail: 'Vous recevrez la prochaine édition dans votre boîte mail.',
   newsletterInvalidTitle: 'Ce lien n’est pas valide',
   newsletterInvalidDetail:
     'Il a peut-être expiré ou déjà été utilisé. Vous pouvez vous réinscrire à tout moment.',
@@ -395,38 +395,7 @@ const FR: Record<DictKey, string> = {
 
 export const DICT: Record<Language, Record<DictKey, string>> = { en: EN, es: ES, fr: FR };
 
-/**
- * Localized section names. English IS the canonical `Category` value, so the
- * `en` edition simply returns it; `es`/`fr` provide a translation per category.
- */
-const CATEGORY_LABELS: Record<Exclude<Language, 'en'>, Record<Category, string>> = {
-  es: {
-    World: 'Mundo',
-    Business: 'Negocios',
-    Markets: 'Mercados',
-    Tech: 'Tecnología',
-    Politics: 'Política',
-    Opinion: 'Opinión',
-    Arts: 'Cultura',
-  },
-  fr: {
-    World: 'Monde',
-    Business: 'Affaires',
-    Markets: 'Marchés',
-    Tech: 'Tech',
-    Politics: 'Politique',
-    Opinion: 'Opinion',
-    Arts: 'Arts',
-  },
-};
-
-/** The localized label for a section. English returns the category value itself. */
-export function categoryLabel(category: Category, lang: Language): string {
-  if (lang === 'en') {
-    return category;
-  }
-  return CATEGORY_LABELS[lang][category];
-}
+export { categoryLabel } from '@gwj/shared-types';
 
 function interpolate(template: string, vars?: Record<string, string>): string {
   if (!vars) {

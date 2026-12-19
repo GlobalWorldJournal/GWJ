@@ -21,13 +21,17 @@ const HERO_PREFIX = 'articles/';
 // Keep derivatives in a subfolder so they can never be ingested as flat hero keys.
 export const SOCIAL_CARD_PREFIX = 'articles/social-cards/';
 
+/** A broken or untrusted photo must not be used as a fallback when rendering fails. */
+export class InvalidPhotoError extends UnprocessableEntityError {}
+export class MissingPhotoError extends BadGatewayError {}
+
 /** Only the flat article and social card keys produced by uploadService on the configured CDN. */
 function cdnAssetUrl(
   source: string,
   cdnBaseUrl: string,
   folder: typeof HERO_PREFIX | typeof SOCIAL_CARD_PREFIX,
 ): string {
-  const invalid = new UnprocessableEntityError(
+  const invalid = new InvalidPhotoError(
     folder === HERO_PREFIX
       ? 'Upload the hero image to the journal before previewing.'
       : 'Invalid public card URL.',
@@ -56,6 +60,15 @@ function cdnAssetUrl(
   return url.href;
 }
 
+/** Only an original article upload may supply an editorial photo. */
+export function articlePhotoUrl(source: string, cdnBaseUrl: string): string | null {
+  try {
+    return cdnAssetUrl(source, cdnBaseUrl, HERO_PREFIX);
+  } catch {
+    return null;
+  }
+}
+
 /** Public links handed to Meta must be credential-free and confined to the media bucket. */
 export function publicCardUrl(source: string, cdnBaseUrl: string): string {
   return cdnAssetUrl(source, cdnBaseUrl, SOCIAL_CARD_PREFIX);
@@ -75,7 +88,11 @@ async function loadPhoto(url: string, options: RemoteImageOptions): Promise<Buff
     mime = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? '';
     if (response.status !== 200 || !ACCEPTED_TYPES.includes(mime)) {
       await response.body?.cancel();
-      throw new BadGatewayError('The CDN did not return a supported hero image.');
+      const Failure =
+        response.status === 404 || response.status === 410 || response.status === 200
+          ? MissingPhotoError
+          : BadGatewayError;
+      throw new Failure('The CDN did not return a supported hero image.');
     }
     photo = await readBodyCapped(response, MAX_IMAGE_BYTES);
   } catch (error) {
@@ -90,9 +107,9 @@ async function loadPhoto(url: string, options: RemoteImageOptions): Promise<Buff
         .metadata()
         .catch(() => null)
     : null;
+  if (!metadata || `image/${metadata.format}` !== mime)
+    throw new InvalidPhotoError('The hero image could not be decoded as its declared type.');
   if (
-    !metadata ||
-    `image/${metadata.format}` !== mime ||
     metadata.width < MIN_IMAGE_WIDTH ||
     metadata.height < MIN_IMAGE_HEIGHT ||
     metadata.width * metadata.height > MAX_INPUT_PIXELS

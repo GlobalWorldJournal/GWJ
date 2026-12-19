@@ -87,4 +87,63 @@ describe('digest email', () => {
     expect(mail.html).toContain(`href="${base.unsubscribePageUrl}"`);
     expect(mail.text).toContain(base.unsubscribePageUrl);
   });
+
+  it('gives each secondary story its own linked photo, metadata and a readable fallback', () => {
+    const heroImage = {
+      url: 'https://cdn.example.test/second.webp',
+      alt: 'A "quoted" sign',
+      caption: 'Off the lead',
+      variants: [{ width: 400, url: 'https://cdn.example.test/small.webp' }],
+    };
+    const mail = renderDigestEmail({
+      ...base,
+      language: 'es',
+      now: new Date('2026-12-18T23:35:00Z'),
+      articles: [
+        article({
+          heroImage: { url: 'https://cdn.example.test/first.jpg', alt: 'Scene', caption: 'A & B' },
+        }),
+        article({ slug: 'dos', title: 'Segunda', heroImage }),
+        article({
+          slug: 'tres',
+          title: 'Tercera',
+          heroImage: undefined,
+          deck: 'Tercera',
+          body: '# Apertura\n\n**Un hecho** [confirmado](https://example.test).',
+        }),
+      ],
+    });
+    expect(mail.html).toContain('sábado, 19 de diciembre de 2026');
+    expect(mail.html).toContain('A &amp; B');
+    expect(mail.html).toContain(
+      'src="https://cdn.example.test/small.webp" alt="A &quot;quoted&quot; sign"',
+    );
+    expect(mail.html).not.toContain('Off the lead');
+    expect(mail.html.match(/class="thumb"/g)).toHaveLength(1);
+    expect(mail.html).toContain('Mercados');
+    expect(mail.html).toContain('1 min de lectura');
+    expect(mail.html).toContain('Un hecho confirmado.');
+    expect(mail.html).toContain('https://www.instagram.com/gwj_es/');
+    expect(mail.html).toContain('/brand/avatar.png');
+    expect(mail.text).toContain('Un hecho confirmado.');
+    expect(mail.text).toContain('/es/article/tres?utm_source=newsletter');
+  });
+
+  it('keeps a photo-free issue usable and small with long summaries', () => {
+    const stories = Array.from({ length: 8 }, (_, i) =>
+      article({
+        slug: `item-${i}`,
+        title: `Item ${i}`,
+        deck: 'Text '.repeat(1000),
+        heroImage: undefined,
+      }),
+    );
+    const mail = renderDigestEmail({ ...base, articles: stories });
+    expect(mail.html).not.toContain('class="thumb"');
+    expect(mail.html).not.toContain('src=""');
+    expect(mail.html).toContain('À lire aussi');
+    expect(mail.html).toContain('/fr/article/item-7');
+    expect(Buffer.byteLength(mail.html)).toBeLessThan(50_000);
+    expect(mail.text).toContain('…');
+  });
 });
