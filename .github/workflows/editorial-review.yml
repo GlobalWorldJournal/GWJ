@@ -1,0 +1,61 @@
+name: Apply one approved December correction
+on:
+  workflow_dispatch:
+    inputs:
+      article:
+        description: "Approved article from the 18 December 2026 review (one edition)"
+        required: true
+        type: choice
+        options:
+          - '6b24db0e465dc3c417a81c4d'
+          - '6b24daeb00cf3a73c611f4bf'
+          - '6b24db35a972073d6cbd0929'
+      action:
+        description: "Check the published version or apply the reviewed patch"
+        required: true
+        type: choice
+        default: check
+        options:
+          - check
+          - apply
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: editorial-review-${{ inputs.article }}
+  cancel-in-progress: false
+
+jobs:
+  review:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      AWS_REGION: us-west-2
+      ECS_CLUSTER: oxy-cluster
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::237343248947:role/gwj-github-deploy
+          aws-region: us-west-2
+      - name: Run the version-checked review on the live backend
+        env:
+          ARTICLE: ${{ inputs.article }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          set -euo pipefail
+          case "$ARTICLE" in
+            6b24db0e465dc3c417a81c4d|6b24daeb00cf3a73c611f4bf|6b24db35a972073d6cbd0929) ;;
+            *) exit 2 ;;
+          esac
+          case "$ACTION" in
+            check) args=("$ARTICLE") ;;
+            apply) args=(--apply "$ARTICLE" --target-database=gwj) ;;
+            *) exit 2 ;;
+          esac
+          scripts/check-release.sh https://api.globalworldjournal.com/healthz "$GITHUB_SHA"
+          scripts/ecs-oneshot.sh gwj-backend "review-${GITHUB_RUN_ID}" -- \
+            bun run src/editorial/reviewCli.ts "${args[@]}"

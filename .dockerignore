@@ -4,6 +4,7 @@
 .github
 .superpowers
 docs
+!docs/editorial/2026-12-18.json
 *.log
 .env
 .env.*
