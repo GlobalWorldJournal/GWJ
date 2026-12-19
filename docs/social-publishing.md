@@ -151,3 +151,7 @@ bun run src/channels/reviewThreadsCli.ts inspect <en-or-es> <article-id> <job-id
 ```
 
 Inspection is read-only. It verifies the destination, checks the original container twice and checks the account timeline. Stop unless the result is `eligible`. If `updated` is true, review the latest saved headline, article and photograph. Only after verifying the original HTTP 400 rejection, absence of any later post and approval to deliver the current revision, run the same command with `resume-rejected-400` instead of `inspect`. This repeats the checks and releases the same job without resetting its attempt counter. It cannot enqueue other articles or channels. A result of `resumed` requires a subsequent publication receipt. Check **Social deliveries** and the actual profile.
+
+### Check the live configuration without posting
+
+Run **Check distribution accounts** from the main branch in GitHub Actions after the backend rollout finishes. The one-shot uses the running service definition. Check its release against the backend health check. The output lists configured destinations, the number of topics by edition, and read-only verification results from Instagram and Threads. Telegram configuration means the token is present. This check sends no posts and cannot prove delivery.

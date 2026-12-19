@@ -1,0 +1,26 @@
+name: Check distribution accounts
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      AWS_REGION: us-west-2
+      ECS_CLUSTER: oxy-cluster
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::237343248947:role/gwj-github-deploy
+          aws-region: us-west-2
+      - name: Check release, routing and connected identities without posting
+        run: |
+          scripts/ecs-oneshot.sh gwj-backend "social-check-${GITHUB_RUN_ID}" -- \
+            bun run src/channels/statusCli.ts
