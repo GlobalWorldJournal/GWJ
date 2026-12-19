@@ -4,14 +4,14 @@
 
 1. Confirm the facts, headline, edition, image rights for social distribution, caption and alternative text. Check the crop especially closely for portraits, charts and images containing words.
 2. Save the draft in the editor. Under **Search & Sharing**, use **Preview social card** to inspect the JPEG, then **Download JPEG** if needed. The preview requires an admin session, sends no post and stores no derivative on the CDN. Changes require a fresh save.
-3. Use a concise title and a deck that adds context. Choose a positive **Featured** rank before publishing if the story deserves extra front-page prominence. By default, Instagram and Threads select featured stories with a hero photo. Check for topic rules on the destination before publishing. Selecting a story after publication does not send it retroactively.
+3. Use a concise title and a deck that adds context. Choose a positive **Featured** rank before publishing if the story deserves extra front-page prominence. The managed production service uses topic selection in English and Spanish. Check for topic rules on the destination before publishing. Selecting a story after publication does not send it retroactively.
 4. Publish once. A connected account can send a post automatically, even if nobody opened the preview. Avoid manually posting the same story to that account. Later edits do not automatically replace confirmed Instagram or Threads posts. Check corrections on both the site and the destination.
 
 The compositor crops a journal-hosted hero photo to 1080 × 1350. The GWJ mark, a contrast gradient and the measured Playfair Display headline are composited from the original assets. Extremely long titles may be shortened on the image. A missing hero skips photo distribution. Invalid downloads, undersized images or non-journal URLs fail closed. Use the editor to upload the photo to the journal first.
 
 ## Stories and other formats
 
-By default, for a new featured article with a photo, the English and Spanish Instagram accounts with dedicated Unified Login credentials also receive a separate Story job. It becomes eligible ten minutes after publication. It requires a confirmed feed post on the same account and an article visible in that edition’s bio list. It skips articles that have reached 24 hours since publication. The 1080 × 1920 image directs readers to the bio. The API does not attach a link sticker. For early withdrawals, check the Story in Instagram as well as the feed and remove it there if still visible.
+For a new eligible article with a photo, the English and Spanish Instagram accounts with dedicated Unified Login credentials also receive a separate Story job. It becomes eligible ten minutes after publication. It requires a confirmed feed post on the same account and an article visible in that edition’s bio list. It skips articles that have reached 24 hours since publication. The 1080 × 1920 image directs readers to the bio. The API does not attach a link sticker. For early withdrawals, check the Story in Instagram as well as the feed and remove it there if still visible.
 
 In **Preview social card**, check **Story** for the vertical crop and **Carousel** for the headline, context and reading prompt. A concise deck or complete lead sentence is needed for the context slide. **Reel** exports a silent 20-second MP4 on supported browsers. Check all three slides before downloading. Carousel and Reel exports stay private until an editor shares them separately. Reload the article after a version conflict so all slides use the same saved revision.
 
@@ -89,7 +89,14 @@ Use the suffixes above on account IDs, tokens and Threads switches. Keep secrets
 
 ### Deployment controls
 
-The app reads the variables in [the environment example](../.env.example). Without an explicit rule, each Instagram and Threads destination selects articles with a positive Featured rank and a hero photo. The new policy does not change that default or enable accounts.
+The app reads the variables in [the environment example](../.env.example). The [production policy](../packages/backend/src/channels/newsroomPolicy.ts) applies on release-stamped production builds when the variable is absent. It selects new articles by exact editorial tag in English and Spanish, independently of Featured rank. Accounts still require their own grants and switches. Instagram needs a photo. Threads can send a text post.
+
+| Edition | Instagram and Stories, UTC | Threads, UTC | Immediate tags |
+| --- | --- | --- | --- |
+| English | 13:00–23:00 | 13:00–02:00 | Breaking News, Breaking |
+| Spanish | 09:00–20:00 | 07:00–22:00 | Última hora, Urgente |
+
+The end hour is exclusive. A Story also requires a confirmed feed receipt and the usual delay. To restore the former featured-with-photo selection, explicitly set the override to `{}` and roll out the service. Omitting the variable restores the versioned production rules. Local builds and unconfigured destinations keep the featured-with-photo selection.
 
 To select by topic independently of front-page rank, set `SOCIAL_PUBLISHING_RULES` to a JSON object in the backend environment, or pass the same JSON string as Terraform variable `social_publishing_rules`. Use public editorial tags only. These rules contain no credentials. This example selects Spanish coverage of energy and English coverage of markets on their respective Threads accounts.
 

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { socialSelection } from '../channels/socialSelection';
 import { loadEnv, resetEnvCache } from '../env';
 
 /** A complete, valid env WITHOUT the optional AWS static keys. */
@@ -31,6 +32,8 @@ const AWS_KEYS = [
   'CDN_BASE_URL',
   'CORS_ORIGINS',
   'TRUST_PROXY_HOPS',
+  'GWJ_RELEASE',
+  'SOCIAL_PUBLISHING_RULES',
   'TELEGRAM_BOT_TOKEN',
   'TELEGRAM_CHANNEL',
   'INSTAGRAM_ACCESS_TOKEN',
@@ -229,5 +232,52 @@ describe('env — CORS allowlist and proxy hops', () => {
     expect(loadEnv().TRUST_PROXY_HOPS).toBe(1);
     applyEnv({ ...baseEnv(), TRUST_PROXY_HOPS: '2' });
     expect(loadEnv().TRUST_PROXY_HOPS).toBe(2);
+  });
+});
+
+describe('release social policy', () => {
+  const production = { ...baseEnv(), NODE_ENV: 'production', GWJ_RELEASE: 'a'.repeat(40) };
+
+  it('selects new English and Spanish reporting by subject, while respecting photo and time rules', () => {
+    applyEnv(production);
+    const env = loadEnv();
+    const publishedAt = new Date();
+    const heroImage = { url: 'https://cdn.example.test/photo.jpg' };
+    const text = { featured: 0, publishedAt, tags: ['Inflación'] };
+    const photo = { ...text, heroImage };
+    expect(socialSelection(env, 'es', 'threads').shouldPublish(text)).toBe(true);
+    expect(socialSelection(env, 'es', 'instagram').shouldPublish(text)).toBe(false);
+    expect(socialSelection(env, 'es', 'instagram-story').shouldPublish(photo)).toBe(true);
+    expect(socialSelection(env, 'en', 'instagram').shouldPublish(photo)).toBe(false);
+    expect(socialSelection(env, 'fr', 'threads').shouldPublish(text)).toBe(false);
+    const en = socialSelection(env, 'en', 'threads');
+    const story = { ...text, tags: ['Energy'] };
+    expect(en.shouldPublish(story)).toBe(true);
+    const closed = new Date('2026-12-19T06:00:00Z');
+    expect(en.deferUntil(story, closed)).toEqual(new Date('2026-12-19T13:00:00Z'));
+    expect(en.deferUntil({ tags: ['Breaking News'] }, closed)).toBeUndefined();
+    expect(en.shouldPublish({ ...story, publishedAt: new Date(0) })).toBe(false);
+  });
+
+  it('keeps other environments and explicit overrides intact', () => {
+    const overrides: Record<string, string>[] = [
+      { NODE_ENV: 'test' },
+      { GWJ_RELEASE: 'dev' },
+      { SOCIAL_PUBLISHING_RULES: '-' },
+      { SOCIAL_PUBLISHING_RULES: '' },
+    ];
+    for (const override of overrides) {
+      applyEnv({ ...production, ...override });
+      expect(loadEnv().SOCIAL_PUBLISHING_RULES).toBeUndefined();
+    }
+    for (const value of [{}, { en: { instagram: { tags: [] } } }]) {
+      applyEnv({ ...production, SOCIAL_PUBLISHING_RULES: JSON.stringify(value) });
+      expect(loadEnv().SOCIAL_PUBLISHING_RULES).toEqual(value);
+    }
+    applyEnv({ ...production, SOCIAL_PUBLISHING_RULES: 'broken' });
+    expect(() => loadEnv()).toThrow(/SOCIAL_PUBLISHING_RULES/);
+    const local = baseEnv();
+    applyEnv({ ...local, NODE_ENV: 'production' });
+    expect(loadEnv().SOCIAL_PUBLISHING_RULES).toBeUndefined();
   });
 });
