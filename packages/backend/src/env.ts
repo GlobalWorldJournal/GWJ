@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { newsroomPolicy } from './channels/newsroomPolicy';
 import { socialPublishingRules } from './channels/socialSelection';
 import { TELEGRAM_CHANNEL_HANDLE, TELEGRAM_CHANNEL_HANDLE_ES } from '@gwj/shared-types';
 
@@ -173,7 +174,7 @@ const EnvSchema = z.object({
   FACEBOOK_PAGE_ID_ES: outOfBandSecret,
   FACEBOOK_PAGE_TOKEN_ES: outOfBandSecret,
 
-  // Omitted policies preserve existing featured/photo selection, per destination.
+  // Local selection uses featured photos. Managed releases supply a policy in loadEnv.
   SOCIAL_PUBLISHING_RULES: socialPublishingRules,
 
   // --- Instagram distribution channels ---
@@ -275,7 +276,15 @@ let cached: Env | null = null;
  */
 export function loadEnv(): Env {
   if (cached) return cached;
-  const parsed = RefinedEnvSchema.safeParse(process.env);
+  // Only the release-stamped ECS service gets the newsroom policy. Never
+  // override explicit operator settings, including blank and disabled ones.
+  const deployed =
+    process.env.NODE_ENV === 'production' && /^[a-f0-9]{40}$/.test(process.env.GWJ_RELEASE ?? '');
+  const input =
+    deployed && process.env.SOCIAL_PUBLISHING_RULES === undefined
+      ? { ...process.env, SOCIAL_PUBLISHING_RULES: newsroomPolicy }
+      : process.env;
+  const parsed = RefinedEnvSchema.safeParse(input);
   if (!parsed.success) {
     const issues = parsed.error.issues
       .map((i) => `  - ${i.path.join('.') || '(root)'}: ${i.message}`)

@@ -41,3 +41,7 @@ Desde `packages/backend`, el primer comando comprueba el paquete sin conexión. 
 bun test src/editorial/__tests__/review.test.ts
 bun test --isolate --timeout=60000 src/editorial/__tests__/review.realdb.test.ts
 ```
+
+### Ediciones del Congreso en producción
+
+El flujo manual **Apply one approved December correction** de GitHub Actions admite únicamente las tres ediciones del Congreso. Se ejecuta en `main` tras verificar la versión desplegada. El modo predeterminado comprueba una sola edición sin escribir. El modo `apply` requiere aprobación editorial previa y llama al mismo comando de aplicación sobre el paquete de la imagen. Cada edición conserva su comprobación de versión bajo bloqueo. La imagen no ejecuta el paquete al arrancar, al migrar ni al desplegar.

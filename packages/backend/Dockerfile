@@ -19,6 +19,8 @@ RUN bun install --frozen-lockfile --production --filter '@gwj/backend'
 COPY tsconfig.base.json ./
 COPY packages/shared-types packages/shared-types
 COPY packages/backend packages/backend
+# Only the version-guarded December package, used by the manual ECS one-shot.
+COPY docs/editorial/2026-12-18.json docs/editorial/2026-12-18.json
 
 ENV NODE_ENV=production
 ENV PORT=4000
